@@ -26,7 +26,7 @@ export const ForgotPasswordForm: React.FC = () => {
 
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}reset-password`,
       });
 
       if (error) throw error;
@@ -90,7 +90,7 @@ export const ForgotPasswordForm: React.FC = () => {
 
         <div className="text-center mb-8">
           <div className="flex items-center justify-center mx-auto mb-4">
-            <img src="/logo1.png" alt="Le Marché Public.fr" className="h-16 w-auto" />
+            <img src={`${import.meta.env.BASE_URL}logo1.png`} alt="Le Marché Public.fr" className="h-16 w-auto" />
           </div>
           <h1 className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'} mb-2`}>
             Mot de passe oublié ?

@@ -103,7 +103,7 @@ export const UserImpersonation: React.FC = () => {
       setSuccess(`Vous contrôlez maintenant le compte de ${user.email}`);
 
       setTimeout(() => {
-        window.location.href = '/dashboard';
+        window.location.href = `${import.meta.env.BASE_URL}dashboard`;
       }, 1500);
     } catch (err: any) {
       setError(err.message);
@@ -128,7 +128,7 @@ export const UserImpersonation: React.FC = () => {
       setSuccess('Vous avez repris le contrôle de votre compte administrateur');
 
       setTimeout(() => {
-        window.location.href = '/admin';
+        window.location.href = `${import.meta.env.BASE_URL}admin`;
       }, 1500);
     } catch (err: any) {
       setError(err.message);

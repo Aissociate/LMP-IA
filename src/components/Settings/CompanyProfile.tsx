@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import {
@@ -83,6 +84,7 @@ const TURNOVER_RANGES = [
 const REUNION_DEPARTMENTS = ['974'];
 
 export const CompanyProfile: React.FC = () => {
+  const { activeWorkspace } = useWorkspace();
   const [profile, setProfile] = useState<CompanyProfile>({
     company_name: '',
     legal_form: '',
@@ -136,18 +138,20 @@ export const CompanyProfile: React.FC = () => {
   const loadProfile = async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user || !activeWorkspace) return;
 
       const { data, error } = await supabase
         .from('company_profiles')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace.id)
         .maybeSingle();
 
       if (error) throw error;
 
       if (data) {
         setProfile(data);
+      } else {
+        setProfile(prev => ({ ...prev, company_name: activeWorkspace.name }));
       }
     } catch (error) {
       console.error('Error loading profile:', error);
@@ -179,15 +183,17 @@ export const CompanyProfile: React.FC = () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Non authentifié');
+      if (!activeWorkspace) throw new Error('Aucune entreprise cliente sélectionnée');
 
       const profileData = {
         ...profile,
-        user_id: user.id
+        user_id: user.id,
+        workspace_id: activeWorkspace.id
       };
 
       const { error } = await supabase
         .from('company_profiles')
-        .upsert(profileData, { onConflict: 'user_id' });
+        .upsert(profileData, { onConflict: 'workspace_id' });
 
       if (error) throw error;
 
@@ -266,7 +272,7 @@ ${profileData.reference_projects.map((p: any) =>
       await supabase
         .from('knowledge_files')
         .delete()
-        .eq('user_id', user.id)
+        .eq('workspace_id', profileData.workspace_id)
         .eq('name', 'Profil entreprise complet');
 
       // Add updated profile to knowledge_files table with completed status
@@ -274,6 +280,7 @@ ${profileData.reference_projects.map((p: any) =>
         .from('knowledge_files')
         .insert({
           user_id: user.id,
+          workspace_id: profileData.workspace_id,
           name: 'Profil entreprise complet',
           file_path: 'company_profile.txt',
           file_size: knowledgeText.length,

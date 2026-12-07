@@ -20,6 +20,9 @@ export interface Market {
   updated_at: string;
   global_memory_prompt?: string;
   market_url?: string;
+  workspace_id?: string | null;
+  mode?: AppMode;
+  creation_details?: CreationDetails;
 }
 
 export interface BPU {
@@ -140,4 +143,69 @@ export interface SubscriptionPlan {
   features: string[];
   is_unlimited: boolean;
   is_active: boolean;
+}
+export type AppMode = 'creation' | 'reponse';
+export type WorkspaceKind = 'acheteur' | 'candidat';
+
+/** Informations collectées sur un donneur d'ordre (workspace de type "acheteur"). */
+export interface BuyerDetails {
+  entity_type?: string;
+  siret?: string;
+  address?: string;
+  postal_code?: string;
+  city?: string;
+  representative_name?: string;
+  representative_title?: string;
+  purchasing_department?: string;
+  contact_name?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  buyer_profile_url?: string;
+  payment_terms?: string;
+  competent_court?: string;
+  usual_criteria?: string;
+  purchasing_policy?: string;
+  presentation?: string;
+}
+
+/**
+ * Conteneur de contexte : un donneur d'ordre (mode création)
+ * ou une entreprise cliente (mode réponse). Tout le contexte IA en dépend.
+ */
+export interface Workspace {
+  id: string;
+  user_id: string;
+  kind: WorkspaceKind;
+  name: string;
+  sector?: string | null;
+  details: BuyerDetails;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Définition d'un marché en cours de création pour un donneur d'ordre. */
+export interface CreationDetails {
+  market_type?: string;
+  procedure?: string;
+  duration?: string;
+  execution_place?: string;
+  cpv?: string;
+  lots?: string;
+  award_criteria?: string;
+  variants_allowed?: boolean;
+  needs?: string;
+  specific_clauses?: string;
+}
+
+export interface MarketPiece {
+  id: string;
+  market_id: string;
+  workspace_id: string;
+  user_id: string;
+  piece_type: string;
+  title: string;
+  content: string;
+  instructions: string;
+  created_at: string;
+  updated_at: string;
 }

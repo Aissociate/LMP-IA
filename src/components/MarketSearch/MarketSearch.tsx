@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { useLocation } from 'react-router-dom';
 import {
   Search,
@@ -33,6 +34,7 @@ type TabType = 'active' | 'archived' | 'awarded';
 export const MarketSearch: React.FC = () => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const location = useLocation();
 
   const [searchMode, setSearchMode] = useState<SearchMode>(() => {
@@ -300,6 +302,7 @@ export const MarketSearch: React.FC = () => {
         .from('markets')
         .select('id')
         .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
         .eq('reference', market.reference)
         .maybeSingle();
 
@@ -313,6 +316,8 @@ export const MarketSearch: React.FC = () => {
           description: market.description || '',
           status: 'en_cours',
           user_id: user.id,
+          workspace_id: activeWorkspace?.id,
+          mode: 'reponse',
           global_memory_prompt: ''
         });
       }
@@ -341,6 +346,7 @@ export const MarketSearch: React.FC = () => {
         .from('markets')
         .delete()
         .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
         .eq('reference', reference);
 
       setFavorites(prev => {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { AlertTriangle, Building2, BookOpen, X, ChevronRight } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
@@ -16,6 +17,7 @@ interface SetupBannerProps {
 
 export const SetupBanner: React.FC<SetupBannerProps> = ({ onNavigate }) => {
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const { isDark } = useTheme();
   const [status, setStatus] = useState<SetupStatus>({
     profileComplete: true,
@@ -25,19 +27,19 @@ export const SetupBanner: React.FC<SetupBannerProps> = ({ onNavigate }) => {
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !activeWorkspace) return;
 
     const checkSetup = async () => {
       const [profileRes, knowledgeRes] = await Promise.all([
         supabase
           .from('company_profiles')
           .select('company_name, main_activity, presentation')
-          .eq('user_id', user.id)
+          .eq('workspace_id', activeWorkspace.id)
           .maybeSingle(),
         supabase
           .from('knowledge_files')
           .select('id')
-          .eq('user_id', user.id)
+          .eq('workspace_id', activeWorkspace.id)
           .eq('extraction_status', 'completed')
           .limit(1),
       ]);
@@ -56,7 +58,7 @@ export const SetupBanner: React.FC<SetupBannerProps> = ({ onNavigate }) => {
     };
 
     checkSetup();
-  }, [user]);
+  }, [user, activeWorkspace?.id]);
 
   if (status.loading || (status.profileComplete && status.knowledgeBaseComplete) || dismissed) {
     return null;

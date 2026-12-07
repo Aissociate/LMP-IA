@@ -83,8 +83,8 @@ export const SubscriptionSelection: React.FC = () => {
         body: JSON.stringify({
           price_id: bronzePlan.stripe_price_id,
           mode: 'subscription',
-          success_url: `${window.location.origin}/subscription-onboarding?success=true&trial=true`,
-          cancel_url: `${window.location.origin}/subscription?canceled=true`,
+          success_url: `${window.location.origin}${import.meta.env.BASE_URL}subscription-onboarding?success=true&trial=true`,
+          cancel_url: `${window.location.origin}${import.meta.env.BASE_URL}subscription?canceled=true`,
         }),
       });
 
@@ -137,8 +137,8 @@ export const SubscriptionSelection: React.FC = () => {
         body: JSON.stringify({
           price_id: plan.stripe_price_id,
           mode: 'subscription',
-          success_url: `${window.location.origin}/subscription-onboarding?success=true`,
-          cancel_url: `${window.location.origin}/subscription?canceled=true`,
+          success_url: `${window.location.origin}${import.meta.env.BASE_URL}subscription-onboarding?success=true`,
+          cancel_url: `${window.location.origin}${import.meta.env.BASE_URL}subscription?canceled=true`,
         }),
       });
 

@@ -3,6 +3,7 @@ import { X, Save } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { SecurityValidation } from '../../lib/securityValidation';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 
 interface CreateMarketModalProps {
   isOpen: boolean;
@@ -28,10 +29,11 @@ export const CreateMarketModal: React.FC<CreateMarketModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || !activeWorkspace) return;
 
     // Validations de sécurité
     if (!formData.title.trim() || formData.title.length > 200) {
@@ -83,6 +85,8 @@ export const CreateMarketModal: React.FC<CreateMarketModalProps> = ({
         description: SecurityValidation.sanitizeInput(formData.description || ''),
         status: formData.status,
         user_id: user.id,
+        workspace_id: activeWorkspace.id,
+        mode: 'reponse',
         global_memory_prompt: SecurityValidation.sanitizeInput(formData.global_memory_prompt || '')
       });
 
@@ -157,7 +161,7 @@ export const CreateMarketModal: React.FC<CreateMarketModalProps> = ({
 
             <div>
               <label htmlFor="client" className="block text-sm font-medium text-gray-700 mb-2">
-                Client *
+                Acheteur (donneur d'ordre) *
               </label>
               <input
                 id="client"

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { BookOpen, Upload, FileText, Download, Trash2, AlertTriangle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
@@ -15,16 +16,23 @@ export const KnowledgeBase: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploadLoading, setUploadLoading] = useState(false);
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
 
   useEffect(() => {
     fetchFiles();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const fetchFiles = async () => {
+    if (!activeWorkspace) {
+      setFiles([]);
+      setLoading(false);
+      return;
+    }
     try {
       const { data, error } = await supabase
         .from('knowledge_files')
         .select('*')
+        .eq('workspace_id', activeWorkspace.id)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -43,7 +51,7 @@ export const KnowledgeBase: React.FC = () => {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0 || !user) return;
+    if (!files || files.length === 0 || !user || !activeWorkspace) return;
 
     console.log(`Starting upload and extraction of ${files.length} file(s) for user:`, user.id);
     setUploadLoading(true);
@@ -93,6 +101,7 @@ export const KnowledgeBase: React.FC = () => {
             file_size: file.size,
             category: file.type || 'unknown',
             user_id: user.id,
+            workspace_id: activeWorkspace.id,
             extracted_content: extractedContent,
             extraction_status: 'completed'
           });
@@ -200,7 +209,7 @@ export const KnowledgeBase: React.FC = () => {
           </div>
           <div>
             <h2 className="text-xl font-semibold text-gray-900">Base de connaissance</h2>
-            <p className="text-gray-600">Gérez vos documents de référence</p>
+            <p className="text-gray-600">Documents de référence de {activeWorkspace?.name} — utilisés uniquement pour cet espace</p>
           </div>
         </div>
 

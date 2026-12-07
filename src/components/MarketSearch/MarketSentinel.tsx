@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { Shield, TrendingUp, AlertTriangle, X, CheckCircle, ThumbsDown, Users, FileText, ExternalLink, Calendar, MapPin, Euro, Sparkles, BarChart3, Target, Clock, Trash2, Archive, Bell, Plus, Play, Pause, Mail, Tag, Edit2, Save, Search as SearchIcon, AlertCircle, Star, Building, Brain } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
@@ -47,6 +48,7 @@ type TabType = 'alerts' | 'detections' | 'stats';
 export const MarketSentinel: React.FC = () => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
 
   const [activeTab, setActiveTab] = useState<TabType>('detections');
   const [loading, setLoading] = useState(true);
@@ -329,6 +331,8 @@ export const MarketSentinel: React.FC = () => {
             status: 'en_cours',
             description: detection.market_description || '',
             user_id: user.id,
+            workspace_id: activeWorkspace?.id,
+            mode: 'reponse',
             credit_consumed: false,
             market_url: detection.market_url
           });
@@ -366,6 +370,7 @@ export const MarketSentinel: React.FC = () => {
           .select('id')
           .eq('reference', detection.market_reference)
           .eq('user_id', user?.id)
+          .eq('workspace_id', activeWorkspace?.id)
           .maybeSingle();
 
         if (existingMarket) {
@@ -386,6 +391,8 @@ export const MarketSentinel: React.FC = () => {
           description: detection.market_description || '',
           status: 'en_cours',
           user_id: user?.id,
+          workspace_id: activeWorkspace?.id,
+          mode: 'reponse',
           global_memory_prompt: ''
         });
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, BookOpen, Download, Building, Target, Cog as Cogs, Calendar, Users, Award, Shield, Euro, Zap, FileText, BarChart3, AlertTriangle, Lock, Leaf, RefreshCw, FolderOpen, CheckCircle, Settings, ChevronLeft, ChevronRight, Database, Sparkles, Wand2, RotateCcw, Save, Image } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { SUBSCRIPTION_SUSPENDED } from '../../lib/featureFlags';
 import { useAuth } from '../../hooks/useAuth';
 import { Section } from '../../types/technicalMemory';
 import { ContextService, CompanyProfileContext, UserProfileContext } from '../../services/contextService';
@@ -365,7 +366,7 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
         .eq('user_id', user!.id)
         .single();
 
-      if (profile?.is_admin) {
+      if (profile?.is_admin || SUBSCRIPTION_SUSPENDED) {
         setCanCreateMemory(true);
         setSubscriptionInfo({ type: 'admin' });
         setLoadingSubscription(false);
@@ -420,15 +421,21 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
     logService.addLog('Chargement des contextes...');
 
     try {
-      const [context, profile, uProfile] = await Promise.all([
-        contextService.loadMarketContext(marketId, supabase),
-        contextService.loadCompanyProfile(user!.id, supabase),
-        contextService.loadUserProfile(user!.id, supabase)
-      ]);
+      // Le conteneur de contexte est celui du marché : profil, base de connaissance
+      // et images sont chargés pour CETTE entreprise cliente uniquement.
+      const context = await contextService.loadMarketContext(marketId, supabase);
+      const workspaceId = context?.workspace_id;
+      if (!workspaceId) {
+        logService.addLog("Ce marché n'est rattaché à aucune entreprise cliente : aucun contexte entreprise chargé");
+      }
+
+      // Le profil personnel de l'utilisateur n'est plus injecté : il répond pour le compte
+      // de clients différents et son propre profil ne doit pas se mêler à celui du client.
+      const profile = await contextService.loadCompanyProfile(workspaceId, supabase);
 
       setMarketContext(context);
       setCompanyProfile(profile);
-      setUserProfile(uProfile);
+      setUserProfile(null);
 
       if (profile?.company_name) {
         logService.addLog(`Profil entreprise chargé: ${profile.company_name}`);
@@ -442,13 +449,6 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
         logService.addLog('Aucun profil entreprise trouvé - les informations entreprise ne seront pas incluses');
       }
 
-      if (uProfile?.full_name) {
-        logService.addLog(`Profil utilisateur chargé: ${uProfile.full_name}`);
-        if (uProfile.expertise_areas?.length > 0) {
-          logService.addLog(`   Expertises: ${uProfile.expertise_areas.join(', ')}`);
-        }
-      }
-
       logService.addLog('Contexte marché chargé');
 
       if (context?.global_memory_prompt && !localStorage.getItem(`global-prompt-${marketId}`)) {
@@ -457,12 +457,12 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
       }
 
       if (useKnowledgeContext) {
-        const knowledgeCtx = await contextService.loadKnowledgeContext(user!.id, supabase);
+        const knowledgeCtx = await contextService.loadKnowledgeContext(workspaceId, supabase);
         setKnowledgeContext(knowledgeCtx);
         logService.addLog(`Base de connaissances chargée (${knowledgeCtx.length} documents)`);
       }
 
-      const assets = await contextService.loadImageAssets(user!.id, supabase);
+      const assets = await contextService.loadImageAssets(workspaceId, supabase);
       setImageAssets(assets);
       logService.addLog(`Images chargées (${assets.length} images)`);
 

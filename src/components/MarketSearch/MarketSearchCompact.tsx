@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import {
   MapPin,
   Building,
@@ -41,6 +42,7 @@ export const MarketSearchCompact: React.FC<MarketSearchCompactProps> = ({
   onProspect,
   onAddLog
 }) => {
+  const { activeWorkspace } = useWorkspace();
   const [analyzingMarket, setAnalyzingMarket] = useState(false);
 
   const handleAnalyzeWithSentinel = async () => {
@@ -57,7 +59,7 @@ export const MarketSearchCompact: React.FC<MarketSearchCompactProps> = ({
         throw new Error('Utilisateur non authentifié');
       }
 
-      const userContext = await marketSentinelService.getUserContext(user.id);
+      const userContext = await marketSentinelService.getUserContext(user.id, activeWorkspace);
 
       await marketSentinelService.analyzeMarket(market, undefined, userContext);
 

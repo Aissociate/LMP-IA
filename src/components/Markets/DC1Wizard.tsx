@@ -87,19 +87,32 @@ export default function DC1Wizard({ marketId, marketTitle, onClose }: DC1WizardP
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
+      // Le candidat est l'entreprise cliente rattachée au marché, pas l'utilisateur.
+      const { data: market } = await supabase
+        .from('markets')
+        .select('workspace_id, client, title')
+        .eq('id', marketId)
+        .maybeSingle();
+
+      if (!market?.workspace_id) return;
+
       const { data: profile } = await supabase
-        .from('user_profiles')
-        .select('full_name, company_name, phone')
-        .eq('user_id', user.id)
+        .from('company_profiles')
+        .select('company_name, address, postal_code, city, email, phone, siret')
+        .eq('workspace_id', market.workspace_id)
         .maybeSingle();
 
       if (profile) {
+        const fullAddress = [profile.address, profile.postal_code, profile.city].filter(Boolean).join(' ');
         setFormData(prev => ({
           ...prev,
           nomCommercial: profile.company_name || '',
           denominationSociale: profile.company_name || '',
-          adresseElectronique: user.email || '',
+          adresseEtablissement: fullAddress,
+          adresseSiegeSocial: fullAddress,
+          adresseElectronique: profile.email || '',
           telephone: profile.phone || '',
+          numeroSIRET: profile.siret || '',
         }));
       }
     } catch (error) {
@@ -113,11 +126,19 @@ export default function DC1Wizard({ marketId, marketTitle, onClose }: DC1WizardP
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const { data: knowledgeFiles } = await supabase
-        .from('knowledge_files')
-        .select('extracted_content')
-        .eq('user_id', user.id)
-        .eq('extraction_status', 'completed');
+      const { data: market } = await supabase
+        .from('markets')
+        .select('workspace_id')
+        .eq('id', marketId)
+        .maybeSingle();
+
+      const { data: knowledgeFiles } = market?.workspace_id
+        ? await supabase
+            .from('knowledge_files')
+            .select('extracted_content')
+            .eq('workspace_id', market.workspace_id)
+            .eq('extraction_status', 'completed')
+        : { data: [] as { extracted_content: string }[] };
 
       const context = knowledgeFiles?.map(f => f.extracted_content).filter(Boolean).join('\n\n') || '';
 

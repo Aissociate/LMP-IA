@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import {
   FileText,
   Clock,
@@ -38,6 +39,7 @@ interface RecentMarket {
 export const Dashboard: React.FC = () => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const [stats, setStats] = useState<MarketStats>({
     total: 0,
     en_cours: 0,
@@ -99,7 +101,9 @@ export const Dashboard: React.FC = () => {
       const { data: markets } = await supabase
         .from('markets')
         .select('status, budget')
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
+        .eq('mode', 'reponse');
 
       if (markets) {
         const statsData = markets.reduce((acc, market) => {
@@ -173,6 +177,8 @@ export const Dashboard: React.FC = () => {
         .from('markets')
         .select('id, title, status, created_at')
         .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
+        .eq('mode', 'reponse')
         .order('created_at', { ascending: false })
         .limit(5);
 
@@ -196,6 +202,8 @@ export const Dashboard: React.FC = () => {
         .from('markets')
         .select('id, title, status, deadline')
         .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
+        .eq('mode', 'reponse')
         .gte('deadline', today.toISOString())
         .lte('deadline', in14Days.toISOString())
         .order('deadline', { ascending: true })

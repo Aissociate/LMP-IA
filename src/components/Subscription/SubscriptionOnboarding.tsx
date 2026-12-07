@@ -175,8 +175,8 @@ export function SubscriptionOnboarding() {
           body: JSON.stringify({
             price_id: plan.stripe_price_id,
             mode: 'subscription',
-            success_url: `${window.location.origin}/dashboard?subscription=success`,
-            cancel_url: `${window.location.origin}/subscription?cancelled=true`,
+            success_url: `${window.location.origin}${import.meta.env.BASE_URL}dashboard?subscription=success`,
+            cancel_url: `${window.location.origin}${import.meta.env.BASE_URL}subscription?cancelled=true`,
             trial_period_days: 7
           })
         }

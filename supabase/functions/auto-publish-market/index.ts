@@ -123,7 +123,7 @@ async function generateAIPost(
         "X-Title": "Le Marche Public - Auto Publish",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.0-flash-001",
+        model: "google/gemini-3.5-flash-lite",
         messages: [
           {
             role: "system",

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -47,6 +48,7 @@ interface LogEntry {
 
 export const Assistant: React.FC = () => {
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const { isDark } = useTheme();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
@@ -121,6 +123,8 @@ export const Assistant: React.FC = () => {
       .from('markets')
       .select('id, title, client')
       .eq('user_id', user.id)
+      .eq('workspace_id', activeWorkspace?.id)
+      .eq('mode', 'reponse')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -141,6 +145,7 @@ export const Assistant: React.FC = () => {
       .from('assistant_conversations')
       .select('*')
       .eq('user_id', user.id)
+      .eq('workspace_id', activeWorkspace?.id)
       .order('created_at', { ascending: true })
       .limit(50);
 
@@ -167,6 +172,7 @@ export const Assistant: React.FC = () => {
       .from('assistant_conversations')
       .insert({
         user_id: user.id,
+        workspace_id: activeWorkspace?.id,
         role,
         content
       });
@@ -179,7 +185,7 @@ export const Assistant: React.FC = () => {
       const { data: knowledgeFiles, error } = await supabase
         .from('knowledge_files')
         .select('name, extracted_content')
-        .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id)
         .eq('extraction_status', 'completed');
 
       if (error || !knowledgeFiles || knowledgeFiles.length === 0) return '';
@@ -399,7 +405,8 @@ ${marketContext ? `${marketContext}\n\nIMPORTANT: Utilise les informations ci-de
       await supabase
         .from('assistant_conversations')
         .delete()
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace?.id);
     }
 
     setMessages([]);

@@ -11,24 +11,32 @@ import { NotificationSettings } from './NotificationSettings';
 import { EmailDigestHistory } from './EmailDigestHistory';
 import { SubscriptionManagement } from './SubscriptionManagement';
 import { useTheme } from '../../hooks/useTheme';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
+import { AppMode } from '../../types';
 
 type SettingsTab = 'profile' | 'subscription' | 'company' | 'knowledge' | 'assets' | 'notifications' | 'email-history' | 'webhook' | 'theme';
 
-const tabs = [
+/** Onglets propres à l'entreprise cliente active : uniquement en mode réponse. */
+const CLIENT_TABS: SettingsTab[] = ['company', 'knowledge', 'assets'];
+
+const allTabs = [
   { id: 'profile' as const, label: 'Informations personnelles', icon: User },
   { id: 'subscription' as const, label: 'Abonnement & Facturation', icon: CreditCard },
-  { id: 'company' as const, label: 'Profil Entreprise & Référencement', icon: Building2 },
-  { id: 'knowledge' as const, label: 'Base de connaissance', icon: BookOpen },
-  { id: 'assets' as const, label: 'Mes images', icon: Image },
+  { id: 'company' as const, label: 'Profil du client & Référencement', icon: Building2 },
+  { id: 'knowledge' as const, label: 'Base de connaissance du client', icon: BookOpen },
+  { id: 'assets' as const, label: 'Images du client', icon: Image },
   { id: 'notifications' as const, label: 'Notifications', icon: Bell },
   { id: 'email-history' as const, label: 'Historique des emails', icon: Mail },
   { id: 'webhook' as const, label: 'Intégrations', icon: Webhook },
   { id: 'theme' as const, label: 'Apparence', icon: Palette },
 ];
 
-export const Settings: React.FC = () => {
+export const Settings: React.FC<{ mode?: AppMode }> = ({ mode = 'reponse' }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const { isDark } = useTheme();
+  const { activeWorkspace } = useWorkspace();
+  const showClientTabs = mode === 'reponse' && !!activeWorkspace;
+  const tabs = allTabs.filter(tab => showClientTabs || !CLIENT_TABS.includes(tab.id));
 
   const renderContent = () => {
     switch (activeTab) {
@@ -64,7 +72,11 @@ export const Settings: React.FC = () => {
           </div>
           <div>
             <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Paramètres</h1>
-            <p className={`${isDark ? 'text-gray-400' : 'text-gray-600'} mt-2`}>Gérez vos préférences et paramètres de compte</p>
+            <p className={`${isDark ? 'text-gray-400' : 'text-gray-600'} mt-2`}>
+              {showClientTabs
+                ? `Votre compte, et le contexte de l'entreprise cliente « ${activeWorkspace!.name} »`
+                : 'Gérez vos préférences et paramètres de compte'}
+            </p>
           </div>
         </div>
       </div>

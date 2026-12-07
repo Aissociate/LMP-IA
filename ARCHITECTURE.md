@@ -1,5 +1,34 @@
 # 🏗️ Architecture du Projet - Le Marché Public
 
+## 🧭 Organisation générale : deux espaces, des contextes cloisonnés
+
+Un utilisateur unique travaille pour le compte de plusieurs tiers. Après connexion,
+l'écran `Workspaces/ModeSelection` lui fait choisir entre deux espaces, qui ont chacun
+leur interface (`Layout/AppShell` + `Layout/Sidebar`) :
+
+| Espace | Conteneur (`workspaces.kind`) | Écrans |
+|--------|-------------------------------|--------|
+| **Créer un marché** (`creation`) | Donneur d'ordre (`acheteur`) | `Creation/CreationMarketList`, `Creation/CreationMarketForm`, `Creation/MarketPiecesWorkshop`, base documentaire |
+| **Répondre à un appel d'offres** (`reponse`) | Entreprise cliente (`candidat`) | Dashboard, recherche, Sentinel, réponses, assistant, mémoire technique, DC1… |
+
+Règles de cloisonnement :
+
+- `contexts/WorkspaceContext` porte le mode et le conteneur actif. Un seul conteneur est
+  actif à la fois ; changer de conteneur remonte entièrement l'écran affiché.
+- Les tables de contexte portent un `workspace_id` : `markets` (avec `mode`),
+  `company_profiles`, `knowledge_files`, `report_assets`, `assistant_conversations`,
+  `market_pieces`.
+- Pour toute génération IA, le contexte est **dérivé du marché** (`markets.workspace_id`),
+  jamais de l'utilisateur : `ContextService.loadCompanyProfile / loadKnowledgeContext /
+  loadImageAssets / loadWorkspace` prennent un `workspaceId` et ne renvoient rien sans lui.
+- Côté création, `ContextService.buildCreationPrompt` assemble la fiche du donneur d'ordre,
+  la définition du marché, sa base documentaire et ses documents sources.
+- Restent communs à l'utilisateur : compte, abonnement, alertes de veille, coffre-fort.
+
+Migration associée : `supabase/migrations/20261207120000_create_workspaces_dual_mode.sql`.
+
+---
+
 ## 📁 Structure des Dossiers
 
 ```

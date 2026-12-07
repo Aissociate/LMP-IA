@@ -11,6 +11,7 @@ import DC1Wizard from './DC1Wizard';
 import { MarketListCompact } from './MarketListCompact';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 
 const statusConfig = {
   en_cours: { label: 'En cours', icon: Clock, color: 'text-yellow-600 bg-yellow-50' },
@@ -22,6 +23,7 @@ const statusConfig = {
 export const MarketList: React.FC = () => {
   const { isDark } = useTheme();
   const { user, isAdmin } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const [markets, setMarkets] = useState<Market[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,19 +35,21 @@ export const MarketList: React.FC = () => {
   const [selectedMarketForEdit, setSelectedMarketForEdit] = useState<Market | null>(null);
 
   useEffect(() => {
-    if (user) {
+    if (user && activeWorkspace) {
       fetchMarkets();
     }
-  }, [user]);
+  }, [user, activeWorkspace?.id]);
 
   const fetchMarkets = async () => {
     try {
-      if (!user) return;
+      if (!user || !activeWorkspace) return;
 
       const { data, error } = await supabase
         .from('markets')
         .select('*')
         .eq('user_id', user.id)
+        .eq('workspace_id', activeWorkspace.id)
+        .eq('mode', 'reponse')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -179,8 +183,8 @@ export const MarketList: React.FC = () => {
               <FileText className="w-8 h-8 text-white" />
             </div>
             <div>
-              <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Marchés</h1>
-              <p className={`${isDark ? 'text-gray-400' : 'text-gray-600'} mt-2`}>Gérez vos marchés publics</p>
+              <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Réponses en cours</h1>
+              <p className={`${isDark ? 'text-gray-400' : 'text-gray-600'} mt-2`}>Appels d'offres auxquels vous répondez pour {activeWorkspace?.name}</p>
             </div>
           </div>
         </div>

@@ -80,7 +80,12 @@ export const marketSentinelService = {
     return { results, errors };
   },
 
-  async getUserContext(userId: string): Promise<UserContext> {
+  /**
+   * Contexte d'analyse limité à l'entreprise cliente active : sa base de connaissance
+   * et son nom, jamais ceux d'un autre client ou d'un donneur d'ordre.
+   */
+  async getUserContext(userId: string, workspace?: { id: string; name: string; sector?: string | null } | null): Promise<UserContext> {
+    if (!workspace) return {};
     try {
       const { data: profile, error: profileError } = await supabase
         .from('user_profiles')
@@ -95,7 +100,7 @@ export const marketSentinelService = {
       const { data: knowledgeFiles, error: kbError } = await supabase
         .from('knowledge_files')
         .select('name, category, extracted_content')
-        .eq('user_id', userId)
+        .eq('workspace_id', workspace.id)
         .eq('extraction_status', 'completed')
         .order('created_at', { ascending: false });
 
@@ -121,8 +126,8 @@ export const marketSentinelService = {
       }
 
       return {
-        company_name: profile?.company_name || profile?.company || undefined,
-        activity_sectors: profile?.activity_sectors || [],
+        company_name: workspace.name,
+        activity_sectors: workspace.sector ? [workspace.sector] : (profile?.activity_sectors || []),
         expertise_areas: profile?.expertise_areas || [],
         geographical_zones: profile?.geographical_zones || [],
         knowledge_base: knowledgeBase

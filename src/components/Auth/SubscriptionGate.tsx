@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Shield, Loader2, AlertCircle } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { supabase } from '../../lib/supabase';
+import { SUBSCRIPTION_SUSPENDED } from '../../lib/featureFlags';
 
 interface SubscriptionGateProps {
   children: React.ReactNode;
@@ -42,6 +43,11 @@ export const SubscriptionGate: React.FC<SubscriptionGateProps> = ({ children }) 
 
       if (!user) {
         navigate('/login');
+        return;
+      }
+
+      if (SUBSCRIPTION_SUSPENDED) {
+        setHasAccess(true);
         return;
       }
 

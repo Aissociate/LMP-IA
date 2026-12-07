@@ -2,13 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 const DEFAULT_IMAGES = [
-  '/caroussel-1.png',
-  '/caroussel-2.png',
-  '/caroussel-3.png',
-  '/caroussel-5.png',
-  '/caroussel-6.png',
-  '/caroussel-7.png',
-  '/caroussel-8.png'
+  `${import.meta.env.BASE_URL}caroussel-1.png`,
+  `${import.meta.env.BASE_URL}caroussel-2.png`,
+  `${import.meta.env.BASE_URL}caroussel-3.png`,
+  `${import.meta.env.BASE_URL}caroussel-5.png`,
+  `${import.meta.env.BASE_URL}caroussel-6.png`,
+  `${import.meta.env.BASE_URL}caroussel-7.png`,
+  `${import.meta.env.BASE_URL}caroussel-8.png`
 ];
 
 export interface CarouselProps {

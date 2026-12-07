@@ -1,4 +1,6 @@
-interface MarketContext {
+import { BuyerDetails, CreationDetails, Workspace } from '../types';
+
+export interface MarketContext {
   id: string;
   title: string;
   reference: string;
@@ -8,6 +10,9 @@ interface MarketContext {
   status: string;
   description?: string;
   global_memory_prompt?: string;
+  workspace_id?: string | null;
+  mode?: string;
+  creation_details?: CreationDetails;
   documents?: MarketDocument[];
 }
 
@@ -22,7 +27,7 @@ interface MarketDocument {
   created_at: string;
 }
 
-interface KnowledgeContext {
+export interface KnowledgeContext {
   id: string;
   name: string;
   file_size: number;
@@ -126,12 +131,16 @@ export class ContextService {
     }
   }
 
-  async loadCompanyProfile(userId: string, supabase: any): Promise<CompanyProfileContext | null> {
+  async loadCompanyProfile(workspaceId: string | null | undefined, supabase: any): Promise<CompanyProfileContext | null> {
+    if (!workspaceId) {
+      console.warn('[ContextService] Aucun espace client : profil entreprise non chargé');
+      return null;
+    }
     try {
       const { data: profile, error } = await supabase
         .from('company_profiles')
         .select('*')
-        .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .maybeSingle();
 
       if (error) {
@@ -178,12 +187,13 @@ export class ContextService {
     }
   }
 
-  async loadImageAssets(userId: string, supabase: any): Promise<any[]> {
+  async loadImageAssets(workspaceId: string | null | undefined, supabase: any): Promise<any[]> {
+    if (!workspaceId) return [];
     try {
       const { data: assets, error } = await supabase
         .from('report_assets')
         .select('id, name, ai_description, file_url')
-        .eq('user_id', userId);
+        .eq('workspace_id', workspaceId);
 
       if (error) {
         throw new Error(`Erreur chargement images: ${error.message}`);
@@ -201,12 +211,13 @@ export class ContextService {
     }
   }
 
-  async loadKnowledgeContext(userId: string, supabase: any): Promise<KnowledgeContext[]> {
+  async loadKnowledgeContext(workspaceId: string | null | undefined, supabase: any): Promise<KnowledgeContext[]> {
+    if (!workspaceId) return [];
     try {
       const { data: knowledge, error } = await supabase
         .from('knowledge_files')
         .select('id, name, file_size, extracted_content, extraction_status, extraction_error')
-        .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .eq('extraction_status', 'completed');
 
       if (error) {
@@ -237,6 +248,119 @@ export class ContextService {
       console.error('Erreur lors du chargement de la base de connaissance:', error);
       return [];
     }
+  }
+
+  async loadWorkspace(workspaceId: string | null | undefined, supabase: any): Promise<Workspace | null> {
+    if (!workspaceId) return null;
+    const { data, error } = await supabase
+      .from('workspaces')
+      .select('*')
+      .eq('id', workspaceId)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[ContextService] Erreur chargement espace:', error);
+      return null;
+    }
+    return data;
+  }
+
+  private formatBuyerForPrompt(buyer: Workspace): string {
+    const d: BuyerDetails = buyer.details || {};
+    const lines: string[] = [];
+    const add = (label: string, value?: string | null) => {
+      if (value && value.trim()) lines.push(`${label}: ${value.trim()}`);
+    };
+
+    lines.push(`=== DONNEUR D'ORDRE (ACHETEUR) ===`);
+    lines.push(`(Ces informations sont RÉELLES. Utilisez-les telles quelles, sans rien inventer.)`);
+    add('DÉNOMINATION', buyer.name);
+    add("TYPE D'ENTITÉ", d.entity_type);
+    add("DOMAINE D'ACHAT", buyer.sector);
+    add('SIRET', d.siret);
+    add('ADRESSE', [d.address, d.postal_code, d.city].filter(Boolean).join(' '));
+    add('REPRÉSENTANT DU POUVOIR ADJUDICATEUR', [d.representative_name, d.representative_title].filter(Boolean).join(', '));
+    add('SERVICE EN CHARGE', d.purchasing_department);
+    add('INTERLOCUTEUR', [d.contact_name, d.contact_email, d.contact_phone].filter(Boolean).join(' - '));
+    add('PROFIL ACHETEUR (DÉPÔT DES OFFRES)', d.buyer_profile_url);
+    add('DÉLAI ET MODALITÉS DE PAIEMENT', d.payment_terms);
+    add('TRIBUNAL COMPÉTENT', d.competent_court);
+    add("CRITÈRES D'ATTRIBUTION HABITUELS", d.usual_criteria);
+    add("POLITIQUE D'ACHAT", d.purchasing_policy);
+    add('PRÉSENTATION', d.presentation);
+    lines.push(`=== FIN DONNEUR D'ORDRE ===`);
+    return lines.join('\n');
+  }
+
+  private formatCreationMarketForPrompt(market: MarketContext): string {
+    const c: CreationDetails = market.creation_details || {};
+    const lines: string[] = [];
+    const add = (label: string, value?: string | null) => {
+      if (value && String(value).trim()) lines.push(`${label}: ${String(value).trim()}`);
+    };
+
+    lines.push(`=== MARCHÉ À CRÉER ===`);
+    add('OBJET', market.title);
+    add('RÉFÉRENCE', market.reference);
+    add('TYPE DE MARCHÉ', c.market_type);
+    add('PROCÉDURE DE PASSATION', c.procedure);
+    add('MONTANT ESTIMÉ HT', market.budget ? new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(market.budget) : '');
+    add('DATE LIMITE DE REMISE DES OFFRES', market.deadline ? new Date(market.deadline).toLocaleDateString('fr-FR') : '');
+    add("DURÉE / DÉLAI D'EXÉCUTION", c.duration);
+    add("LIEU D'EXÉCUTION", c.execution_place);
+    add('CODE CPV', c.cpv);
+    add('ALLOTISSEMENT', c.lots);
+    add("CRITÈRES D'ATTRIBUTION", c.award_criteria);
+    add('VARIANTES', c.variants_allowed === undefined ? '' : c.variants_allowed ? 'Autorisées' : 'Non autorisées');
+    add('DESCRIPTION DU BESOIN', c.needs || market.description);
+    add('CLAUSES PARTICULIÈRES SOUHAITÉES', c.specific_clauses);
+    lines.push(`=== FIN MARCHÉ ===`);
+
+    const docs = (market.documents || []).filter(doc => doc.analysis_result || doc.extracted_content);
+    if (docs.length > 0) {
+      lines.push(`\n=== DOCUMENTS SOURCES DU MARCHÉ ===`);
+      docs.forEach(doc => {
+        lines.push(`## ${doc.name}`);
+        if (doc.analysis_result) lines.push(`Analyse: ${doc.analysis_result}`);
+        if (doc.extracted_content) lines.push(doc.extracted_content);
+      });
+      lines.push(`=== FIN DOCUMENTS SOURCES ===`);
+    }
+    return lines.join('\n');
+  }
+
+  /**
+   * Prompt de rédaction d'une pièce de marché, côté acheteur.
+   * N'utilise QUE le contexte du donneur d'ordre et du marché passés en paramètre.
+   */
+  buildCreationPrompt(
+    pieceTitle: string,
+    pieceInstructions: string,
+    buyer: Workspace,
+    market: MarketContext,
+    knowledgeContext: KnowledgeContext[],
+    extraInstructions: string = ''
+  ): string {
+    const parts: string[] = [
+      this.formatBuyerForPrompt(buyer),
+      this.formatCreationMarketForPrompt(market),
+    ];
+
+    const validKnowledge = knowledgeContext.filter(doc => doc.content && doc.content.trim().length > 50);
+    if (validKnowledge.length > 0) {
+      parts.push(
+        `=== BASE DOCUMENTAIRE DU DONNEUR D'ORDRE ===\n` +
+        `(Modèles, anciens marchés, règlements internes : reprenez-en le style et les clauses habituelles.)\n` +
+        validKnowledge.map(doc => `## Document: ${doc.name}\n${doc.content}`).join('\n\n') +
+        `\n=== FIN BASE DOCUMENTAIRE ===`
+      );
+    }
+
+    parts.push(`# Pièce à rédiger : ${pieceTitle}\n\n${pieceInstructions.trim()}`);
+    if (extraInstructions.trim()) {
+      parts.push(`## Consignes complémentaires\n\n${extraInstructions.trim()}`);
+    }
+    return parts.join('\n\n');
   }
 
   private formatCompanyProfileForPrompt(profile: CompanyProfileContext): string {

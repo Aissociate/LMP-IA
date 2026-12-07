@@ -140,10 +140,14 @@ Deno.serve(async (req: Request) => {
     });
 
     // Utiliser le modèle sélectionné par l'admin ou celui passé en paramètre
-    const selectedModel = body.model ?? settingsMap.selected_ai_model ?? 'openai/gpt-3.5-turbo';
+    const selectedModel = body.model ?? settingsMap.selected_ai_model ?? 'google/gemini-3.5-flash-lite';
 
     // Model-specific max token limits on OpenRouter
     const modelMaxTokens: Record<string, number> = {
+      'google/gemini-3.5-flash-lite': 60000,
+      'google/gemini-3.1-flash-lite': 60000,
+      'google/gemini-3.8-flash': 60000,
+      'google/gemini-4-hydrogen': 180000,
       'google/gemini-2.5-pro-exp-03-25': 180000,
       'google/gemini-2.5-pro': 180000,
       'google/gemini-2.5-flash-lite-preview-09-2025': 180000,

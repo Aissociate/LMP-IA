@@ -74,7 +74,7 @@ export function MarketHeader({ onCTAClick }: MarketHeaderProps) {
             Essayez gratuitement pendant 7 jours
           </button>
           <a
-            href="/marchepublics/974"
+            href={`${import.meta.env.BASE_URL}marchepublics/974`}
             className="text-white border-2 border-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-orange-600 transition-colors"
           >
             Voir tous les marchés du 974

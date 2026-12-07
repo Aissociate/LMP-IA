@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { X, Image, Copy, Check } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
@@ -25,6 +26,7 @@ export const ImageLibraryModal: React.FC<ImageLibraryModalProps> = ({
 }) => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const [assets, setAssets] = useState<ReportAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export const ImageLibraryModal: React.FC<ImageLibraryModalProps> = ({
       const { data, error } = await supabase
         .from('report_assets')
         .select('*')
-        .eq('user_id', user?.id)
+        .eq('workspace_id', activeWorkspace?.id)
         .order('created_at', { ascending: false });
 
       if (error) throw error;

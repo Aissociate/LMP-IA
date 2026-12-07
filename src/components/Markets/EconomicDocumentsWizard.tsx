@@ -370,7 +370,7 @@ Génère entre 8 et 15 lignes de prestations réalistes avec des prix cohérents
           body: JSON.stringify({
             prompt: fullPrompt,
             systemPrompt: 'Tu es un assistant spécialisé dans la génération de documents techniques pour le BTP. Tu réponds toujours avec du JSON valide.',
-            model: 'google/gemini-2.5-flash-lite-preview-09-2025',
+            model: 'google/gemini-3.5-flash-lite',
             temperature: 0.7,
             maxTokens: 4000
           })
@@ -589,7 +589,7 @@ Réponds en format markdown avec une structure claire et des points clés mis en
         },
         body: JSON.stringify({
           prompt: fullPrompt,
-          model: 'google/gemini-2.5-flash-lite-preview-09-2025',
+          model: 'google/gemini-3.5-flash-lite',
           temperature: 0.7
         }),
       });

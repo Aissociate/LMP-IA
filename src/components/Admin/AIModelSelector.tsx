@@ -18,31 +18,31 @@ interface AIModel {
 // Liste des modèles disponibles via OpenRouter (sera enrichie plus tard)
 const availableModels: AIModel[] = [
   {
-    id: 'google/gemini-2.5-flash-lite-preview-09-2025',
-    name: 'Gemini 2.5 Flash Lite Preview',
-    description: 'Modèle Gemini 2.5 Flash Lite optimisé pour la vitesse et l\'efficacité',
+    id: 'google/gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash Lite',
+    description: 'Modèle Gemini 3.5 Flash Lite optimisé pour la vitesse et l\'efficacité',
     context_length: 1048576,
-    pricing: { prompt: 0.0000005, completion: 0.000002 }
+    pricing: { prompt: 0.0000003, completion: 0.0000025 }
   },
   {
-    id: 'google/gemini-3-pro-preview',
-    name: 'Gemini 3 Pro Preview',
-    description: 'Nouveau modèle Gemini 3 Pro avec capacités avancées',
-    context_length: 2097152,
-    pricing: { prompt: 0.000002, completion: 0.000008 }
+    id: 'google/gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    description: 'Modèle Gemini 4 aux capacités avancées, pour les rédactions exigeantes',
+    context_length: 1048576,
+    pricing: { prompt: 0.0000015, completion: 0.0000075 }
   },
   {
-    id: 'google/gemini-3.1-flash-lite-preview',
-    name: 'Gemini 3.1 Flash Lite Preview',
+    id: 'google/gemini-3.1-flash-lite',
+    name: 'Gemini 3.1 Flash Lite',
     description: 'Modèle Gemini 3.1 Flash Lite ultra-rapide et économique',
     context_length: 1048576,
-    pricing: { prompt: 0.0000005, completion: 0.000001 }
+    pricing: { prompt: 0.00000025, completion: 0.0000015 }
   }
 ];
 
 export const AIModelSelector: React.FC = () => {
   const { isDark } = useTheme();
-  const [selectedModel, setSelectedModel] = useState<string>('openai/gpt-4');
+  const [selectedModel, setSelectedModel] = useState<string>('google/gemini-3.5-flash-lite');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -86,7 +86,7 @@ export const AIModelSelector: React.FC = () => {
         return acc;
       }, {} as Record<string, any>) || {};
 
-      setSelectedModel(settings.selected_ai_model || 'google/gemini-2.5-flash-lite-preview-09-2025');
+      setSelectedModel(settings.selected_ai_model || 'google/gemini-3.5-flash-lite');
     } catch (error) {
       console.error('Error fetching settings:', error);
     } finally {

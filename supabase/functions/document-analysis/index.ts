@@ -109,7 +109,7 @@ Présente l'analyse de manière structurée et professionnelle.`;
       body: JSON.stringify({
         prompt: truncatedContent,
         systemPrompt,
-        model: 'google/gemini-2.5-flash-lite-preview-09-2025',
+        model: 'google/gemini-3.5-flash-lite',
         maxTokens: 32000
       })
     });

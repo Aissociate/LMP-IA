@@ -68,7 +68,7 @@ export const NotificationSettings: React.FC = () => {
         .select('*', { count: 'exact', head: true })
         .eq('user_id', user.id)
         .eq('is_active', true)
-        .eq('notifications_enabled', true);
+        .eq('notification_enabled', true);
 
       setActiveAlertsCount(count || 0);
     } catch (error) {

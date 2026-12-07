@@ -141,7 +141,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte additionnel.`;
       return acc;
     }, {} as Record<string, any>) || {};
 
-    const selectedModel = settingsMap.selected_ai_model || 'openai/gpt-3.5-turbo';
+    const selectedModel = settingsMap.selected_ai_model || 'google/gemini-3.5-flash-lite';
     const reasoningEnabled = settingsMap.reasoning_enabled !== undefined
       ? String(settingsMap.reasoning_enabled) === 'true'
       : true;

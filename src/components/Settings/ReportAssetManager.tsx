@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { Image, Upload, Trash2, Eye, Copy, Check, Sparkles, AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
@@ -10,6 +11,7 @@ import { ImageDescriptionService } from '../../services/imageDescriptionService'
 export const ReportAssetManager: React.FC = () => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const [assets, setAssets] = useState<ReportAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploadLoading, setUploadLoading] = useState(false);
@@ -23,10 +25,16 @@ export const ReportAssetManager: React.FC = () => {
   }, []);
 
   const fetchAssets = async () => {
+    if (!activeWorkspace) {
+      setAssets([]);
+      setLoading(false);
+      return;
+    }
     try {
       const { data, error } = await supabase
         .from('report_assets')
         .select('*')
+        .eq('workspace_id', activeWorkspace.id)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -40,7 +48,7 @@ export const ReportAssetManager: React.FC = () => {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0 || !user) return;
+    if (!files || files.length === 0 || !user || !activeWorkspace) return;
 
     setUploadLoading(true);
     
@@ -95,7 +103,8 @@ export const ReportAssetManager: React.FC = () => {
             file_url: publicUrl,
             file_size: file.size,
             file_type: file.type,
-            user_id: user.id
+            user_id: user.id,
+            workspace_id: activeWorkspace.id
           })
           .select()
           .single();

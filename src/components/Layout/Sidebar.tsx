@@ -1,78 +1,105 @@
 import React from 'react';
-import {
-  BarChart3,
-  FileText,
-  Search,
-  Settings,
-  LogOut,
-  Shield,
-  Zap,
-  Beaker,
-  Crown,
-  Timer,
-  Bell,
-  MessageSquare,
-  Lock,
-  GraduationCap
-} from 'lucide-react';
+import { LogOut, ArrowLeftRight, Building2, Landmark } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
+import { useWorkspace } from '../../contexts/WorkspaceContext';
+
+export interface SidebarItem {
+  id: string;
+  label: string;
+  icon: React.ElementType;
+}
 
 interface SidebarProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
+  items: SidebarItem[];
+  /** Onglet où l'on gère les conteneurs (clients ou donneurs d'ordre). */
+  workspaceTab: string;
 }
 
-const menuItems = [
-  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-  { id: 'recherche-marches', label: 'Recherche de marchés', icon: Search },
-  { id: 'surveillance-marches', label: 'Market Sentinel™', icon: Shield },
-  { id: 'marche', label: 'Marchés', icon: FileText },
-  { id: 'assistant', label: 'Assistant IA', icon: MessageSquare },
-  { id: 'coffre-fort', label: 'Coffre-Fort', icon: Lock },
-  { id: 'formation', label: 'Formation', icon: GraduationCap },
-  { id: 'parametres', label: 'Paramètres', icon: Settings },
-  { id: 'labo', label: 'Labo', icon: Beaker },
-];
+const MODE_UI = {
+  creation: {
+    label: 'Création de marché',
+    workspaceLabel: "Donneur d'ordre",
+    emptyLabel: "Aucun donneur d'ordre",
+    icon: Landmark,
+    active: 'bg-emerald-600 text-white shadow-sm',
+    badge: 'bg-emerald-600',
+    ring: 'focus:ring-emerald-500',
+  },
+  reponse: {
+    label: "Réponse aux appels d'offres",
+    workspaceLabel: 'Entreprise cliente',
+    emptyLabel: 'Aucune entreprise cliente',
+    icon: Building2,
+    active: 'bg-blue-600 text-white shadow-sm',
+    badge: 'bg-blue-600',
+    ring: 'focus:ring-blue-500',
+  },
+};
 
-const adminMenuItem = { id: 'admin', label: 'Administration', icon: Shield };
-
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
-  const { signOut, isAdmin } = useAuth();
+export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, items, workspaceTab }) => {
+  const { signOut } = useAuth();
   const { isDark } = useTheme();
+  const { mode, setMode, workspaces, activeWorkspace, setActiveWorkspaceId } = useWorkspace();
 
-  const allMenuItems = isAdmin ? [...menuItems, adminMenuItem] : menuItems;
-
-  const handleSignOut = async () => {
-    await signOut();
-  };
+  if (!mode) return null;
+  const ui = MODE_UI[mode];
+  const ModeIcon = ui.icon;
 
   return (
     <div className={`${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'} h-screen w-64 fixed left-0 top-0 flex flex-col border-r transition-colors duration-200`}>
-      <div className={`px-6 py-5 border-b ${isDark ? 'border-gray-800' : 'border-gray-200'}`}>
-        <div className="flex items-center justify-center relative">
-          <img src="/logo1.png" alt="Le Marché Public.fr" className="h-30 w-auto" />
-          <span className="absolute -top-1 -right-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-amber-500 text-white rounded-md shadow-sm">
-            Beta
-          </span>
+      <div className={`px-4 pt-4 pb-3 border-b ${isDark ? 'border-gray-800' : 'border-gray-200'}`}>
+        <div className="flex items-center justify-center">
+          <img src={`${import.meta.env.BASE_URL}logo1.png`} alt="Le Marché Public.fr" className="h-16 w-auto" />
         </div>
+
+        <div className={`mt-3 flex items-center gap-2 px-3 py-2 rounded-lg text-white text-xs font-semibold uppercase tracking-wide ${ui.badge}`}>
+          <ModeIcon className="w-4 h-4 flex-shrink-0" />
+          <span className="flex-1">{ui.label}</span>
+        </div>
+
+        <label className={`block mt-3 mb-1 text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-gray-500' : 'text-gray-500'}`}>
+          {ui.workspaceLabel}
+        </label>
+        {workspaces.length > 0 ? (
+          <select
+            value={activeWorkspace?.id || ''}
+            onChange={(e) => setActiveWorkspaceId(e.target.value)}
+            className={`w-full px-3 py-2 rounded-lg border text-sm font-medium focus:outline-none focus:ring-2 ${ui.ring} ${
+              isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-gray-900'
+            }`}
+          >
+            {workspaces.map(w => (
+              <option key={w.id} value={w.id}>{w.name}</option>
+            ))}
+          </select>
+        ) : (
+          <button
+            onClick={() => onTabChange(workspaceTab)}
+            className={`w-full px-3 py-2 rounded-lg border border-dashed text-sm text-left ${
+              isDark ? 'border-gray-600 text-gray-400 hover:text-white' : 'border-gray-300 text-gray-500 hover:text-gray-900'
+            }`}
+          >
+            {ui.emptyLabel} — en créer un
+          </button>
+        )}
       </div>
 
-      <nav className="flex-1 px-4 py-6">
-        <ul className="space-y-2">
-          {allMenuItems.map((item) => {
+      <nav className="flex-1 px-4 py-4 overflow-y-auto">
+        <ul className="space-y-1.5">
+          {items.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
-            
+
             return (
               <li key={item.id}>
                 <button
                   onClick={() => onTabChange(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all duration-200 focus-visible-ring ${
                     isActive
-                      ? isDark
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-blue-600 text-white shadow-sm'
+                      ? ui.active
                       : isDark
                         ? 'text-gray-300 hover:bg-gray-800 hover:text-white'
                         : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
@@ -87,27 +114,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
         </ul>
       </nav>
 
-
-      <div className={`p-4 border-t ${isDark ? 'border-gray-700' : 'border-gray-200'}`}>
-        <div className={`mb-4 text-center ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
-          <p className="text-xs leading-relaxed">
-            Le Marché Public.fr est une IA conforme aux dispositions de l'IA Act et du RGPD
-          </p>
-        </div>
+      <div className={`p-4 border-t space-y-1 ${isDark ? 'border-gray-700' : 'border-gray-200'}`}>
         <button
-          onClick={handleSignOut}
-          className={`w-full flex items-center px-4 py-3 rounded-xl transition-all duration-200 group ${
-            isDark 
-              ? 'text-gray-300 hover:bg-red-900/20 hover:text-red-400' 
-              : 'text-gray-700 hover:bg-red-50 hover:text-red-600'
+          onClick={() => setMode(null)}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+            isDark ? 'text-gray-300 hover:bg-gray-800' : 'text-gray-700 hover:bg-gray-100'
           }`}
         >
-          <div className={`p-2 rounded-lg mr-3 transition-all duration-200 ${
-            isDark ? 'bg-gray-800 group-hover:bg-red-900/20' : 'bg-gray-100 group-hover:bg-red-100'
-          }`}>
-            <LogOut className={`w-4 h-4 ${isDark ? 'text-gray-400 group-hover:text-red-400' : 'text-gray-500 group-hover:text-red-600'}`} />
-          </div>
-          <span className="font-semibold">Déconnexion</span>
+          <ArrowLeftRight className="w-4 h-4" />
+          Changer d'espace
+        </button>
+        <button
+          onClick={() => signOut()}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+            isDark ? 'text-gray-300 hover:bg-red-900/20 hover:text-red-400' : 'text-gray-700 hover:bg-red-50 hover:text-red-600'
+          }`}
+        >
+          <LogOut className="w-4 h-4" />
+          Déconnexion
         </button>
       </div>
     </div>

@@ -147,8 +147,8 @@ export class SubscriptionService {
           body: JSON.stringify({
             price_id: priceId,
             mode: 'payment',
-            success_url: `${window.location.origin}/settings?purchase=success`,
-            cancel_url: `${window.location.origin}/settings?purchase=cancelled`,
+            success_url: `${window.location.origin}${import.meta.env.BASE_URL}settings?purchase=success`,
+            cancel_url: `${window.location.origin}${import.meta.env.BASE_URL}settings?purchase=cancelled`,
             metadata: { type: 'extra_memory', credits: '1' },
           }),
         }

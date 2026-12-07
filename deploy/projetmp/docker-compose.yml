@@ -1,0 +1,144 @@
+# Version de test de LMP-IA servie sur https://aissociate.re/projetmp — /opt/projetmp sur le VPS.
+# Pile entièrement séparée de celle d'Aissociate (conteneurs, volumes et réseau projetmp-*) :
+# elle réutilise seulement les images aissociate-db:17 et aissociate-api:latest, sans toucher
+# à leurs conteneurs ni à leurs données.
+#   web        : le site (dist/ construit avec VITE_BASE_PATH=/projetmp/)
+#   api        : API compatible supabase-js, publiée sur /projetmp/api
+#   db         : Postgres dédié (jamais exposé)
+#   functions  : fonctions serveur de supabase/functions (jamais exposées, relayées par l'api)
+# Secrets : /opt/projetmp/.env (généré sur le serveur, jamais dans le dépôt).
+services:
+  web:
+    image: nginx:1.27-alpine
+    container_name: projetmp-web
+    restart: unless-stopped
+    volumes:
+      - ./dist:/usr/share/nginx/html/projetmp:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.projetmp.rule=(Host(`aissociate.re`) || Host(`www.aissociate.re`)) && PathPrefix(`/projetmp`)
+      - traefik.http.routers.projetmp.priority=1000
+      - traefik.http.routers.projetmp.entrypoints=websecure
+      - traefik.http.routers.projetmp.tls.certresolver=ledns
+      - traefik.http.routers.projetmp.middlewares=aissociate-www@docker,projetmp-headers
+      - traefik.http.services.projetmp.loadbalancer.server.port=80
+      # Version de test : jamais indexée par les moteurs de recherche.
+      - traefik.http.middlewares.projetmp-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
+      - traefik.http.middlewares.projetmp-headers.headers.stsSeconds=31536000
+
+  db:
+    image: aissociate-db:17
+    container_name: projetmp-db
+    restart: unless-stopped
+    environment:
+      # Les scripts d'initialisation de l'image visent une base nommée "aissociate" :
+      # on garde ce nom, c'est une base distincte dans un conteneur distinct.
+      POSTGRES_DB: aissociate
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      AUTHENTICATOR_PASSWORD: ${AUTHENTICATOR_PASSWORD}
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_cron,pg_stat_statements
+      - -c
+      - cron.database_name=aissociate
+      - -c
+      - cron.timezone=GMT
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=40
+      - -c
+      - max_parallel_workers_per_gather=0
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 128mb
+    mem_limit: 512m
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d aissociate"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api:
+    image: aissociate-api:latest
+    container_name: projetmp-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      AUTHENTICATOR_PASSWORD: ${AUTHENTICATOR_PASSWORD}
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD}
+      PGHOST: projetmp-db
+      PGDATABASE: aissociate
+      PG_POOL_MAX: "6"
+      SITE_URL: https://aissociate.re/projetmp
+      REDIRECT_ORIGINS: https://aissociate.re
+      API_EXTERNAL_URL: https://aissociate.re/projetmp/api
+      ALLOW_SIGNUP: "true"
+      NET_WORKER_ENABLED: "false"
+      FUNCTIONS_URL: http://projetmp-functions:8000
+      FUNCTIONS_NO_VERIFY_JWT: stripe-webhook,generate-markets-sitemap
+    mem_limit: 256m
+    volumes:
+      - storage:/data/storage
+    networks:
+      - internal
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.projetmp-api.rule=Host(`aissociate.re`) && PathPrefix(`/projetmp/api/`)
+      - traefik.http.routers.projetmp-api.priority=1100
+      - traefik.http.routers.projetmp-api.entrypoints=websecure
+      - traefik.http.routers.projetmp-api.tls.certresolver=ledns
+      - traefik.http.routers.projetmp-api.middlewares=projetmp-api-strip,projetmp-headers
+      - traefik.http.middlewares.projetmp-api-strip.stripprefix.prefixes=/projetmp/api
+      - traefik.http.services.projetmp-api.loadbalancer.server.port=3000
+
+  functions:
+    build:
+      context: ./functions-src
+      dockerfile: functions-runtime/Dockerfile
+    image: projetmp-functions:latest
+    container_name: projetmp-functions
+    restart: unless-stopped
+    environment:
+      SUPABASE_URL: http://projetmp-api:3000
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    networks:
+      - internal
+
+volumes:
+  pgdata:
+    name: projetmp-pgdata
+  storage:
+    name: projetmp-storage
+
+networks:
+  internal:
+    name: projetmp-internal
+  proxy:
+    name: proxy
+    external: true
