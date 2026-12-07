@@ -169,6 +169,8 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
   const [activeSection, setActiveSection] = useState<string>('page_garde');
   const [showSectionSelector, setShowSectionSelector] = useState(false);
   const [customPrompt, setCustomPrompt] = useState<string>('');
+  // Consignes complémentaires de la section affichée, conservées par marché et par section.
+  const [adjustment, setAdjustment] = useState<string>('');
   const [generatingAll, setGeneratingAll] = useState(false);
   const [logs, setLogs] = useState<string[]>(logService.getLogs());
   const [showLogs, setShowLogs] = useState(false);
@@ -208,6 +210,13 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
 
   const [adminPrompts, setAdminPrompts] = React.useState<Record<string, string>>({});
 
+  const adjustmentKey = (sectionId: string) => `section-adjust-${marketId}-${sectionId}`;
+  const updateAdjustment = (value: string) => {
+    setAdjustment(value);
+    if (value.trim()) localStorage.setItem(adjustmentKey(activeSection), value);
+    else localStorage.removeItem(adjustmentKey(activeSection));
+  };
+
   React.useEffect(() => {
     const unsubscribe = logService.subscribe(setLogs);
 
@@ -216,6 +225,7 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
       const savedSectionPrompt = localStorage.getItem(`section-prompt-${marketId}-${activeSection}`);
       const adminSectionPrompt = adminPrompts[activeSection];
       setCustomPrompt(savedSectionPrompt || adminSectionPrompt || currentSection.defaultPrompt);
+      setAdjustment(localStorage.getItem(adjustmentKey(activeSection)) || '');
     }
 
     return unsubscribe;
@@ -652,6 +662,17 @@ Consignes:
     const section = sectionService.getSectionById(sections, sectionId);
     if (!section) return;
 
+    // Les consignes complémentaires priment sur la trame ; si la section est déjà
+    // rédigée, l'IA part de la version actuelle au lieu de tout réécrire.
+    const extra = (localStorage.getItem(adjustmentKey(sectionId)) || '').trim();
+    let prompt = customPrompt;
+    if (extra) {
+      prompt += `\n\nCONSIGNES COMPLÉMENTAIRES DE L'UTILISATEUR (prioritaires sur ce qui précède) :\n${extra}`;
+      if (section.content.trim()) {
+        prompt += `\n\nVERSION ACTUELLE DE LA SECTION — ajuste-la selon ces consignes, en conservant ce qu'elles ne concernent pas :\n${section.content.slice(0, 30000)}`;
+      }
+    }
+
     await handleSectionUpdate(sectionId, { isGenerating: true });
 
     try {
@@ -659,7 +680,7 @@ Consignes:
         sectionId,
         sectionTitle: section.title,
         useMarketPro: false,
-        prompt: customPrompt,
+        prompt,
         globalPrompt,
         marketContext,
         knowledgeContext,
@@ -956,6 +977,8 @@ Consignes:
   const completedSections = sectionService.getCompletedSections(enabledSections);
   const emptySections = sectionService.getEmptySections(enabledSections);
   const isBlocked = false;
+  // Dernière étape annoncée par l'équipe d'agents, affichée pendant la rédaction.
+  const lastActivity = (logs[logs.length - 1] || '').replace(/^\[[^\]]*\]\s*/, '').trim();
   const freeSectionsLeft = getFreeSectionsRemaining();
   const creditsAvailable = getAvailableCredits();
 
@@ -999,8 +1022,16 @@ Consignes:
             </div>
 
           <div className="flex items-center gap-4">
-            <div className={`text-xs ${isDark ? 'text-gray-400' : 'text-gray-600'} bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-full`}>
-              {completedSections.length}/{enabledSections.length} sections complétées
+            <div className="flex items-center gap-2" title="Sections rédigées">
+              <div className={`w-28 h-2 rounded-full overflow-hidden ${isDark ? 'bg-gray-700' : 'bg-gray-200'}`}>
+                <div
+                  className="h-full bg-blue-600 transition-all duration-500"
+                  style={{ width: `${enabledSections.length ? Math.round((completedSections.length / enabledSections.length) * 100) : 0}%` }}
+                />
+              </div>
+              <span className={`text-xs font-medium whitespace-nowrap ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                {completedSections.length}/{enabledSections.length} sections
+              </span>
             </div>
 
             <button
@@ -1214,122 +1245,88 @@ Consignes:
                       </div>
                     </>
                   )}
-                  {currentSection?.isGenerating && (
-                    <div className="flex items-center gap-2 ml-4">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600"></div>
-                      <span className={`text-sm font-medium ${isDark ? 'text-purple-400' : 'text-purple-600'}`}>Génération en cours...</span>
-                    </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {([
+                    { label: 'Trame de la section', title: 'Consignes de base de cette section (prompt de section)', icon: Wand2, open: () => setShowPromptModal(true) },
+                    { label: 'Consignes du mémoire', title: 'Consignes appliquées à toutes les sections (prompt global)', icon: Sparkles, open: () => setShowGlobalPromptModal(true) },
+                    { label: 'Sources', title: 'Contextes fournis aux agents : appel d\'offres, dossier du client', icon: Database, open: () => setShowContextModal(true) },
+                  ]).map(item => (
+                    <button
+                      key={item.label}
+                      onClick={item.open}
+                      title={item.title}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${isDark ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-200'}`}
+                    >
+                      <item.icon className="w-3.5 h-3.5" />
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Ajustement et rédaction : même principe que l'atelier des pièces en création */}
+              <div className="flex gap-3 items-stretch">
+                <div className="flex-1 min-w-0">
+                  <textarea
+                    value={adjustment}
+                    onChange={e => updateAdjustment(e.target.value)}
+                    rows={2}
+                    disabled={currentSection?.isGenerating}
+                    placeholder={currentSection?.content
+                      ? "Ajustez cette section (facultatif) : « plus court », « insiste sur le phasage en site occupé », « ajoute un tableau des moyens »…"
+                      : "Consignes complémentaires pour cette section (facultatif) : points à mettre en avant, éléments à inclure ou à éviter…"}
+                    className={`w-full h-full px-3 py-2 rounded-lg border text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500 ${isDark ? 'bg-gray-900 border-gray-600 text-white placeholder-gray-500' : 'bg-white border-gray-300 text-gray-900'}`}
+                  />
+                </div>
+                <div className="flex flex-col gap-2 flex-shrink-0 w-56">
+                  <button
+                    onClick={() => handleGenerateSection(activeSection)}
+                    disabled={currentSection?.isGenerating || !customPrompt.trim() || isBlocked || !canCreateMemory}
+                    className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm ${
+                      isBlocked || !canCreateMemory ? 'bg-gray-400 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
+                    }`}
+                    title={!canCreateMemory ? 'Abonnement requis pour générer' : ''}
+                  >
+                    {isBlocked ? <Lock className="w-4 h-4" /> : <Wand2 className={`w-4 h-4 ${currentSection?.isGenerating ? 'animate-spin' : ''}`} />}
+                    <span>
+                      {isBlocked ? 'Bloqué'
+                        : currentSection?.isGenerating ? 'Rédaction…'
+                        : !currentSection?.content ? "Rédiger avec l'IA"
+                        : adjustment.trim() ? 'Ajuster la section' : 'Rédiger à nouveau'}
+                    </span>
+                  </button>
+
+                  {emptySections.length > 0 ? (
+                    <button
+                      onClick={handleGenerateAll}
+                      disabled={generatingAll || isBlocked || !canCreateMemory}
+                      className={`flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors disabled:opacity-50 ${isDark ? 'border-gray-600 text-gray-200 hover:bg-gray-700' : 'border-blue-200 text-blue-700 bg-white hover:bg-blue-50'}`}
+                      title={!canCreateMemory ? 'Abonnement requis pour générer' : `Rédiger toutes les sections vides (${emptySections.length})`}
+                    >
+                      <Sparkles className={`w-4 h-4 ${generatingAll ? 'animate-spin' : ''}`} />
+                      <span>{generatingAll ? `Rédaction ${sections.filter(s => s.isGenerating).length} restante(s)` : `Rédiger les ${emptySections.length} sections vides`}</span>
+                    </button>
+                  ) : sections.some(s => s.content) && (
+                    <button
+                      onClick={handleRegenerateAll}
+                      disabled={generatingAll || isBlocked}
+                      className={`flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors disabled:opacity-50 ${isDark ? 'border-gray-600 text-gray-200 hover:bg-gray-700' : 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50'}`}
+                      title="Rédiger à nouveau toutes les sections"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${generatingAll ? 'animate-spin' : ''}`} />
+                      <span>{generatingAll ? `Rédaction ${sections.filter(s => s.isGenerating).length} restante(s)` : 'Tout rédiger à nouveau'}</span>
+                    </button>
                   )}
                 </div>
               </div>
 
-              {/* Actions principales */}
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setShowGlobalPromptModal(true)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${isDark ? 'border-gray-600 bg-gray-700 text-gray-300 hover:bg-gray-600 hover:border-orange-500' : 'border-gray-300 bg-white text-gray-700 hover:bg-orange-50 hover:border-orange-400'}`}
-                  title="Prompt global du mémoire"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span className="text-sm font-medium">Prompt global</span>
-                </button>
-
-                <button
-                  onClick={() => setShowPromptModal(true)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${isDark ? 'border-gray-600 bg-gray-700 text-gray-300 hover:bg-gray-600 hover:border-purple-500' : 'border-gray-300 bg-white text-gray-700 hover:bg-purple-50 hover:border-purple-400'}`}
-                  title="Prompt de cette section"
-                >
-                  <Wand2 className="w-4 h-4" />
-                  <span className="text-sm font-medium">Prompt section</span>
-                  <div className={`px-2 py-0.5 rounded-full text-xs ${isDark ? 'bg-gray-600 text-gray-400' : 'bg-gray-100 text-gray-500'}`}>
-                    {Math.round(customPrompt.length / 100) || 1}k
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => setShowContextModal(true)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${isDark ? 'border-gray-600 bg-gray-700 text-gray-300 hover:bg-gray-600' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}
-                  title="Contextes"
-                >
-                  <Database className="w-4 h-4" />
-                  <span className="text-sm font-medium">Contextes</span>
-                </button>
-
-                <div className="flex-1"></div>
-
-                {emptySections.length > 0 && (
-                  <button
-                    onClick={handleGenerateAll}
-                    disabled={generatingAll || isBlocked || !canCreateMemory}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all disabled:opacity-50 shadow-sm ${
-                      isBlocked || !canCreateMemory
-                        ? 'bg-gray-400 text-white'
-                        : 'bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 text-white'
-                    }`}
-                    title={!canCreateMemory ? 'Abonnement requis pour générer' : `Générer toutes les sections vides (${emptySections.length})`}
-                  >
-                    {isBlocked ? (
-                      <>
-                        <Lock className="w-4 h-4" />
-                        <span>Bloqué</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className={`w-4 h-4 ${generatingAll ? 'animate-spin' : ''}`} />
-                        <span>{generatingAll ? `Génération ${sections.filter(s => s.isGenerating).length}/${emptySections.length}` : `Générer tout (${emptySections.length})`}</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                {emptySections.length === 0 && sections.some(s => s.content) && (
-                  <button
-                    onClick={handleRegenerateAll}
-                    disabled={generatingAll || isBlocked}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all disabled:opacity-50 shadow-sm ${
-                      isBlocked
-                        ? 'bg-gray-400 text-white'
-                        : 'bg-gradient-to-r from-orange-600 to-orange-700 hover:from-orange-700 hover:to-orange-800 text-white'
-                    }`}
-                    title="Regénérer toutes les sections"
-                  >
-                    {isBlocked ? (
-                      <>
-                        <Lock className="w-4 h-4" />
-                        <span>Bloqué</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className={`w-4 h-4 ${generatingAll ? 'animate-spin' : ''}`} />
-                        <span>{generatingAll ? `Régénération ${sections.filter(s => s.isGenerating).length}/${sections.length}` : 'Regénérer tout'}</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  onClick={() => handleGenerateSection(activeSection)}
-                  disabled={currentSection?.isGenerating || !customPrompt.trim() || isBlocked || !canCreateMemory}
-                  className={`flex items-center gap-2 px-5 py-2 rounded-lg font-medium transition-all disabled:opacity-50 shadow-sm ${
-                    isBlocked || !canCreateMemory
-                      ? 'bg-gray-400 text-white'
-                      : 'bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white'
-                  }`}
-                  title={!canCreateMemory ? 'Abonnement requis pour générer' : ''}
-                >
-                  {isBlocked ? (
-                    <>
-                      <Lock className="w-4 h-4" />
-                      <span>Bloqué</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className={`w-4 h-4 ${currentSection?.isGenerating ? 'animate-spin' : ''}`} />
-                      <span>{currentSection?.isGenerating ? 'Génération...' : 'Générer cette section'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              {currentSection?.isGenerating && (
+                <div className={`mt-3 flex items-center gap-3 rounded-lg border px-4 py-2.5 text-sm ${isDark ? 'border-blue-800 bg-blue-900/20 text-blue-200' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600 flex-shrink-0"></div>
+                  <span className="truncate">{lastActivity || "L'équipe d'agents travaille…"}</span>
+                </div>
+              )}
             </div>
 
             {/* Zone de contenu maximisée */}

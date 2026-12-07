@@ -310,14 +310,14 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
         </div>
         <h3 className="text-lg font-bold text-gray-900 mb-3">Section vide</h3>
         <p className="text-gray-600 mb-6 max-w-md mx-auto text-sm">
-          Cette section est prête à être générée. Utilisez le bouton "Générer section" dans l'en-tête pour créer le contenu avec l'IA.
+          Cette section n'est pas encore rédigée. Cliquez sur « Rédiger avec l'IA » ci-dessus : l'équipe d'agents la rédige puis la contrôle.
         </p>
         <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 text-sm text-blue-800 max-w-lg mx-auto">
           <div className="flex items-center gap-2 justify-center mb-2">
             <Sparkles className="w-3 h-3 text-blue-600" />
             <span className="font-semibold">Astuce</span>
           </div>
-          <p className="text-xs">Personnalisez le prompt ou utilisez la génération automatique.</p>
+          <p className="text-xs">Ajoutez des consignes complémentaires dans le champ ci-dessus pour orienter la rédaction.</p>
         </div>
       </div>
     );
