@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { UploadCloud, FileText, Pin, PinOff, Trash2, Loader2, Search, FolderOpen, AlertTriangle, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
+import { UploadCloud, FileText, Pin, PinOff, Trash2, Loader2, Search, FolderOpen, AlertTriangle, RefreshCw, ChevronDown, ChevronRight, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { AppMode, ContextDocument, ContextScope } from '../../types';
-import { LIBRARY_CATEGORIES, ingestFile, listLibrary, refreshFiche } from '../../agents/contextLibrary';
+import { LIBRARY_CATEGORIES, ingestFile, ingestUrl, listLibrary, refreshFiche } from '../../agents/contextLibrary';
 
 const ACCEPTED = ['pdf', 'doc', 'docx', 'txt', 'xlsx'];
 const MAX_SIZE_MB = 50;
@@ -37,6 +37,7 @@ export const LibraryPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [link, setLink] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const refresh = async () => {
@@ -89,6 +90,25 @@ export const LibraryPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
     };
     await Promise.all([worker(), worker()]);
     if (inputRef.current) inputRef.current.value = '';
+  };
+
+  const handleLink = async () => {
+    const url = link.trim();
+    if (!user || !url) return;
+    const setUpload = (patch: Partial<UploadState> | null) =>
+      setUploads(prev => (patch === null ? prev.filter(u => u.name !== url) : prev.map(u => (u.name === url ? { ...u, ...patch } : u))));
+    setUploads(prev => [...prev.filter(u => u.status === 'erreur' && u.name !== url), { name: url, status: 'lecture' }]);
+    setLink('');
+    try {
+      const doc = await ingestUrl(url, { userId: user.id, scope, category, folder }, saved => {
+        upsertLocal(saved);
+        setUpload({ status: 'fiche' });
+      });
+      upsertLocal(doc);
+      setUpload(null);
+    } catch (e) {
+      setUpload({ status: 'erreur', error: (e as Error).message });
+    }
   };
 
   const togglePin = async (doc: ContextDocument) => {
@@ -170,6 +190,32 @@ export const LibraryPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
           <p className={`font-medium ${strong}`}>Déposez vos fichiers ici, ou cliquez pour les choisir</p>
           <p className={`text-sm mt-1 ${muted}`}>Plusieurs fichiers à la fois — PDF, Word, Excel, texte. L'IA lit chaque document et rédige sa fiche.</p>
           <input ref={inputRef} type="file" multiple className="hidden" accept={ACCEPTED.map(e => `.${e}`).join(',')} onChange={e => e.target.files && handleFiles(e.target.files)} />
+        </div>
+
+        <div className="mt-4">
+          <label className={`block text-sm font-medium mb-1 ${strong}`}>Ou collez le lien d'un article</label>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Link2 className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
+              <input
+                type="url"
+                className={`${input} w-full pl-9`}
+                value={link}
+                onChange={e => setLink(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleLink(); }}
+                placeholder="https://…"
+                maxLength={2000}
+              />
+            </div>
+            <button
+              onClick={handleLink}
+              disabled={!link.trim()}
+              className={`px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed ${accent.button}`}
+            >
+              Extraire l'article
+            </button>
+          </div>
+          <p className={`text-xs mt-1 ${muted}`}>Le texte de la page est extrait et rangé avec le type, le dossier et l'usage choisis ci-dessus.</p>
         </div>
 
         {uploads.length > 0 && (
@@ -256,6 +302,14 @@ export const LibraryPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
                                 <p className={`text-xs ${doc.pinned ? 'text-gray-600' : muted}`}>
                                   {Math.max(1, Math.round(doc.char_count / 1000))} k caractères
                                   {doc.scope === 'general' && ' · deux modes'}
+                                  {/^https?:\/\//.test(doc.file_name || '') && (
+                                    <>
+                                      {' · '}
+                                      <a href={doc.file_name!} target="_blank" rel="noopener noreferrer" className="underline inline-flex items-center gap-0.5" title={doc.file_name!}>
+                                        article en ligne <ExternalLink className="w-3 h-3" />
+                                      </a>
+                                    </>
+                                  )}
                                 </p>
                               </div>
                               <div className="flex items-center gap-1 flex-shrink-0">

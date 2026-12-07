@@ -152,6 +152,41 @@ export async function ingestFile(file: File, options: IngestOptions, onSaved?: (
   return refreshFiche(data.id, title, content);
 }
 
+/**
+ * Importe un article du web : le serveur lit la page et en extrait le texte, puis le
+ * document suit le même chemin qu'un fichier (enregistrement, fiche). L'adresse est
+ * conservée dans file_name pour retrouver la source.
+ */
+export async function ingestUrl(url: string, options: IngestOptions, onSaved?: (doc: ContextDocument) => void): Promise<ContextDocument> {
+  const { data: page, error: invokeError } = await supabase.functions.invoke('extract-article', { body: { url } });
+  if (invokeError) throw new Error('lecture du lien impossible pour le moment');
+  if (page?.error) throw new Error(page.error);
+  const content = String(page?.text || '').trim();
+  if (content.length < 20) throw new Error('aucun texte lisible sur cette page');
+
+  const title = String(page.title || url).slice(0, 200);
+  const { data, error } = await supabase
+    .from('context_documents')
+    .insert({
+      user_id: options.userId,
+      scope: options.scope,
+      category: options.category,
+      folder: options.folder.trim(),
+      title,
+      file_name: String(page.url || url),
+      file_size: content.length,
+      content,
+      char_count: content.length,
+      status: 'fiche_en_cours',
+    })
+    .select(LIST_COLUMNS)
+    .single();
+  if (error || !data) throw new Error(error?.message || 'enregistrement impossible');
+  onSaved?.(data as ContextDocument);
+
+  return refreshFiche(data.id, title, content);
+}
+
 export async function refreshFiche(id: string, title: string, content?: string): Promise<ContextDocument> {
   let text = content;
   if (text === undefined) {
