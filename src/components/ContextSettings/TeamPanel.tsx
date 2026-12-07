@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Users, ShieldCheck, ChevronDown, Save, RotateCcw, Check, AlertTriangle, ArrowDown } from 'lucide-react';
+import { Crown, Users, ShieldCheck, ChevronDown, Save, RotateCcw, Check, AlertTriangle, ArrowDown, Link2, Loader2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { AppMode } from '../../types';
 import { AGENT_TEAMS, AgentDefinition, AgentLevel, GENERAL_HARNESS, HARNESS_KEY, LEVEL_LABEL, TEAM_HARNESS } from '../../agents/agentCatalog';
 import { clearTeamConfigCache } from '../../agents/harness';
+import { articleToInstructions, fetchArticle } from '../../agents/contextLibrary';
 
 interface Setting {
   enabled: boolean;
@@ -19,6 +20,67 @@ const LEVELS: Array<{ level: AgentLevel; icon: React.ElementType; description: s
 ];
 
 const settingKey = (team: string, agentKey: string) => `${team}:${agentKey}`;
+
+/**
+ * Champ « lien d'un article » sous des consignes : le serveur lit l'article, l'IA en
+ * tire des consignes, et elles sont ajoutées au texte pour relecture avant enregistrement.
+ */
+const ArticleLink: React.FC<{ target: string; isDark: boolean; onInstructions: (text: string) => void }> = ({ target, isDark, onInstructions }) => {
+  const [url, setUrl] = useState('');
+  const [step, setStep] = useState<'lecture' | 'consignes' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  const run = async () => {
+    const link = url.trim();
+    if (!link || step) return;
+    setError(null);
+    setDone(false);
+    try {
+      setStep('lecture');
+      const article = await fetchArticle(link);
+      setStep('consignes');
+      onInstructions(await articleToInstructions(article, target));
+      setUrl('');
+      setDone(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setStep(null);
+    }
+  };
+
+  const muted = isDark ? 'text-gray-400' : 'text-gray-600';
+  return (
+    <div className="mt-2">
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Link2 className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
+          <input
+            type="url"
+            value={url}
+            onChange={e => { setUrl(e.target.value); setDone(false); }}
+            onKeyDown={e => { if (e.key === 'Enter') run(); }}
+            disabled={!!step}
+            placeholder="Lien d'un article dont tirer des consignes : https://…"
+            maxLength={2000}
+            className={`w-full pl-9 pr-3 py-1.5 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-gray-400 ${isDark ? 'bg-gray-900 border-gray-600 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+          />
+        </div>
+        <button
+          onClick={run}
+          disabled={!url.trim() || !!step}
+          className={`px-3 py-1.5 rounded-lg text-sm font-medium inline-flex items-center gap-2 flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${isDark ? 'bg-gray-700 text-white hover:bg-gray-600' : 'bg-gray-200 text-gray-800 hover:bg-gray-300'}`}
+        >
+          {step && <Loader2 className="w-4 h-4 animate-spin" />}
+          {step === 'lecture' ? 'Lecture…' : step === 'consignes' ? 'Rédaction…' : 'Extraire'}
+        </button>
+      </div>
+      {error && <p className="mt-1 text-xs text-red-600">Lien non exploité : {error}</p>}
+      {done && <p className={`mt-1 text-xs ${muted}`}>Consignes ajoutées ci-dessus. Relisez-les, puis enregistrez.</p>}
+    </div>
+  );
+};
 
 /** Équipe d'agents du mode : activation et consignes de chaque agent. */
 export const TeamPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
@@ -87,6 +149,15 @@ export const TeamPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
     save(mode, agent.key, value);
   };
 
+  /** Ajoute des consignes à la suite de celles déjà saisies, sans les enregistrer. */
+  const append = (team: string, agentKey: string, text: string) =>
+    setSettings(prev => {
+      const key = settingKey(team, agentKey);
+      const current = prev[key] || { enabled: true, instructions: '' };
+      const existing = current.instructions.trim();
+      return { ...prev, [key]: { ...current, instructions: existing ? `${existing}\n\n${text}` : text } };
+    });
+
   const card = `rounded-xl border ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`;
   const muted = isDark ? 'text-gray-400' : 'text-gray-600';
   const strong = isDark ? 'text-white' : 'text-gray-900';
@@ -124,6 +195,7 @@ export const TeamPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
       )}
       <label className={`block mt-4 mb-1 text-sm font-medium ${strong}`}>Vos consignes (elles s'ajoutent aux règles intégrées)</label>
       <textarea className={area} rows={4} value={get(team, HARNESS_KEY).instructions} onChange={e => patch(team, HARNESS_KEY, { instructions: e.target.value })} placeholder={placeholder} />
+      <ArticleLink target={`toute l'équipe d'agents (${title.toLowerCase()})`} isDark={isDark} onInstructions={text => append(team, HARNESS_KEY, text)} />
     </div>
   );
 
@@ -211,6 +283,7 @@ export const TeamPanel: React.FC<{ mode: AppMode }> = ({ mode }) => {
                           <div>
                             <p className={`text-xs font-semibold uppercase tracking-wide mb-1 ${muted}`}>Vos consignes pour cet agent</p>
                             <textarea className={area} rows={4} value={value.instructions} onChange={e => patch(mode, agent.key, { instructions: e.target.value })} placeholder="Ce que cet agent doit toujours faire, ou ne jamais faire." />
+                            <ArticleLink target={`l'agent « ${agent.name} » — ${agent.role}`} isDark={isDark} onInstructions={text => append(mode, agent.key, text)} />
                           </div>
                           <div className="flex items-center justify-between">
                             <button
