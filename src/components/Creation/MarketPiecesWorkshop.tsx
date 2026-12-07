@@ -1,21 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { X, Sparkles, Save, Download, Eye, Pencil, CheckCircle2, Circle, Loader2, Landmark, BookOpen, FolderOpen, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, Sparkles, Save, Download, Eye, Pencil, CheckCircle2, Circle, Loader2, Landmark, BookOpen, FolderOpen, AlertTriangle, ShieldCheck, ShieldAlert, Crown, ChevronDown, HelpCircle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { marked } from 'marked';
 import { saveAs } from 'file-saver';
 import { supabase } from '../../lib/supabase';
-import { openRouterService } from '../../lib/openrouter';
 import { useAuth } from '../../hooks/useAuth';
 import { ContextService, KnowledgeContext, MarketContext } from '../../services/contextService';
-import { Market, MarketPiece, Workspace } from '../../types';
-import { CREATION_SYSTEM_PROMPT, PIECE_CATALOG, PieceDefinition } from './pieceCatalog';
+import { Market, MarketPiece, PieceReview, PieceSource, Workspace } from '../../types';
+import { PIECE_CATALOG, PieceDefinition } from './pieceCatalog';
+import { CoherenceReport, CreationContext, buildFraming, loadCreationContext, loadLastCoherence, producePiece, savePiece } from '../../agents/creationPipeline';
+import { runPool } from '../../agents/harness';
 
 interface PieceState {
   content: string;
   instructions: string;
   savedContent: string;
   savedInstructions: string;
+  review?: PieceReview | null;
+  sources?: PieceSource[] | null;
 }
 
 const emptyPiece: PieceState = { content: '', instructions: '', savedContent: '', savedInstructions: '' };
@@ -39,6 +42,10 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<Record<string, string>>({});
+  const [coherence, setCoherence] = useState<CoherenceReport | null>(null);
+  const [showReview, setShowReview] = useState(true);
+  const creationContext = useRef<Promise<CreationContext> | null>(null);
 
   // Tout le contexte est dérivé du marché : son donneur d'ordre, sa base documentaire,
   // ses documents sources. Rien d'un autre espace ne peut entrer dans le prompt.
@@ -67,9 +74,12 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
           instructions: p.instructions || '',
           savedContent: p.content || '',
           savedInstructions: p.instructions || '',
+          review: p.review,
+          sources: p.sources,
         };
       });
       setPieces(loaded);
+      loadLastCoherence(market.id).then(report => !cancelled && setCoherence(report));
       setLoading(false);
     })();
     return () => {
@@ -109,21 +119,38 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
     return true;
   };
 
+  /** Contexte du marché et note de cadrage : chargés une fois, partagés par toutes les pièces. */
+  const getCreationContext = () => {
+    if (!creationContext.current) {
+      creationContext.current = (async () => {
+        const ctx = await loadCreationContext(market.id, user!.id);
+        if (!ctx.market.creation_details?.framing) await buildFraming(ctx);
+        return ctx;
+      })();
+      creationContext.current.catch(() => { creationContext.current = null; });
+    }
+    return creationContext.current;
+  };
+
   const generate = async (def: PieceDefinition) => {
-    if (!buyer || !marketContext) {
+    if (!user || !buyer || !marketContext) {
       setError("Le contexte du donneur d'ordre n'a pas pu être chargé.");
       return;
     }
     const instructions = (pieces[def.type] || emptyPiece).instructions;
     setError(null);
     setGenerating(prev => new Set(prev).add(def.type));
+    setActivity(prev => ({ ...prev, [def.type]: 'Le directeur de consultation prépare le cadrage…' }));
     try {
-      const prompt = contextService.buildCreationPrompt(def.title, def.instructions, buyer, marketContext, knowledge, instructions);
-      const content = await openRouterService.generateContent(prompt, CREATION_SYSTEM_PROMPT, { maxTokens: 100000 });
-      patchPiece(def.type, { content });
-      await persist(def, content, instructions);
+      const ctx = await getCreationContext();
+      const result = await producePiece(ctx, def, instructions, step => {
+        if (step.status === 'en_cours') setActivity(prev => ({ ...prev, [def.type]: `${step.name} — ${step.label.toLowerCase()}…` }));
+      });
+      patchPiece(def.type, { content: result.content, review: result.review, sources: result.sources });
+      await savePiece(ctx, def, result, instructions);
+      patchPiece(def.type, { savedContent: result.content, savedInstructions: instructions });
     } catch (e) {
-      setError(`Génération de « ${def.title} » impossible : ${(e as Error).message}`);
+      setError(`Rédaction de « ${def.title} » impossible : ${(e as Error).message}`);
     } finally {
       setGenerating(prev => {
         const next = new Set(prev);
@@ -135,7 +162,7 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
 
   const generateMissing = async () => {
     const missing = PIECE_CATALOG.filter(def => !(pieces[def.type]?.content || '').trim());
-    await Promise.all(missing.map(generate));
+    await runPool(missing, 3, generate);
   };
 
   const handleSave = async () => {
@@ -194,6 +221,25 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
         </div>
       )}
 
+      {coherence && (coherence.synthese || coherence.incoherences.length > 0) && !loading && (
+        <details className={`mx-6 mt-4 rounded-lg border text-sm ${coherence.coherent ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
+          <summary className="px-4 py-3 cursor-pointer font-semibold text-gray-900 flex items-center gap-2">
+            <Crown className="w-4 h-4 text-amber-600" />
+            Avis du directeur de consultation sur le dossier
+            {coherence.incoherences.length > 0 && <span className="font-normal text-amber-700">— {coherence.incoherences.length} incohérence(s) entre pièces</span>}
+          </summary>
+          <div className="px-4 pb-4 space-y-2">
+            <p className="text-gray-800">{coherence.synthese}</p>
+            {coherence.incoherences.map((i, n) => (
+              <p key={n} className="rounded-lg bg-white border border-amber-200 p-3">
+                <span className="font-medium text-gray-900">{i.pieces.join(' / ')} — </span>{i.probleme}
+                {i.correction && <span className="block text-gray-600 mt-1">À faire : {i.correction}</span>}
+              </p>
+            ))}
+          </div>
+        </details>
+      )}
+
       {loading ? (
         <div className="flex-1 flex items-center justify-center text-gray-500">
           <Loader2 className="w-6 h-6 animate-spin mr-3" /> Chargement du contexte du donneur d'ordre…
@@ -214,6 +260,10 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
                 >
                   {busy ? (
                     <Loader2 className="w-5 h-5 mt-0.5 text-emerald-600 animate-spin flex-shrink-0" />
+                  ) : done && pieces[def.type]?.review?.verdict === 'reserves' ? (
+                    <ShieldAlert className="w-5 h-5 mt-0.5 text-amber-500 flex-shrink-0" />
+                  ) : done && pieces[def.type]?.review ? (
+                    <ShieldCheck className="w-5 h-5 mt-0.5 text-emerald-600 flex-shrink-0" />
                   ) : done ? (
                     <CheckCircle2 className="w-5 h-5 mt-0.5 text-emerald-600 flex-shrink-0" />
                   ) : (
@@ -279,6 +329,65 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
                 {isGenerating ? 'Rédaction…' : piece.content.trim() ? 'Rédiger à nouveau' : 'Rédiger avec l\'IA'}
               </button>
             </div>
+
+            {isGenerating && (
+              <div className="mb-4 flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                {activity[activeType] || 'L\'équipe travaille…'}
+              </div>
+            )}
+
+            {!isGenerating && piece.content.trim() && (piece.review || (piece.sources || []).length > 0) && (
+              <div className={`mb-4 rounded-lg border ${piece.review?.verdict === 'reserves' ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
+                <button onClick={() => setShowReview(v => !v)} className="w-full flex items-center gap-3 px-4 py-3 text-left text-sm">
+                  {piece.review?.verdict === 'reserves' ? <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0" /> : <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />}
+                  <span className="font-semibold text-gray-900">
+                    {!piece.review ? 'Pièce non contrôlée' : piece.review.verdict === 'reserves' ? 'Contrôle qualité : des réserves subsistent' : 'Contrôle qualité : pièce conforme'}
+                  </span>
+                  {piece.review && (
+                    <span className="text-gray-600">
+                      {piece.review.score}/100{piece.review.corrections > 0 ? ' · corrigée après un premier contrôle' : ''}
+                      {piece.review.points_a_confirmer.length > 0 ? ` · ${piece.review.points_a_confirmer.length} point(s) à confirmer` : ''}
+                    </span>
+                  )}
+                  <ChevronDown className={`w-4 h-4 ml-auto text-gray-500 transition-transform ${showReview ? 'rotate-180' : ''}`} />
+                </button>
+                {showReview && (
+                  <div className="px-4 pb-4 space-y-3 text-sm">
+                    {piece.review && piece.review.issues.length > 0 && (
+                      <ul className="space-y-2">
+                        {piece.review.issues.map((issue, n) => (
+                          <li key={n} className="rounded-lg bg-white border border-gray-200 p-3">
+                            <span className={`text-xs font-semibold uppercase mr-2 ${issue.gravite === 'mineur' ? 'text-gray-500' : issue.gravite === 'important' ? 'text-amber-600' : 'text-red-600'}`}>{issue.gravite}</span>
+                            <span className="text-gray-900">{issue.probleme}</span>
+                            {issue.passage && <span className="block text-gray-500 mt-1 italic">« {issue.passage} »</span>}
+                            {issue.correction && <span className="block text-gray-700 mt-1">À faire : {issue.correction}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {piece.review && piece.review.points_a_confirmer.length > 0 && (
+                      <div>
+                        <p className="font-medium text-gray-900 flex items-center gap-2"><HelpCircle className="w-4 h-4" /> À confirmer ou compléter par vos soins</p>
+                        <ul className="mt-1 list-disc pl-6 text-gray-800 space-y-0.5">
+                          {piece.review.points_a_confirmer.map(point => <li key={point}>{point}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {(piece.sources || []).length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-gray-600 mr-1">Sources fournies au rédacteur :</span>
+                        {piece.sources!.map(source => (
+                          <span key={source.ref} className="text-xs px-2 py-0.5 rounded-full bg-white border border-gray-200 text-gray-700" title={source.origin === 'bibliotheque' ? 'Bibliothèque' : source.origin === 'dossier' ? "Dossier du donneur d'ordre" : 'Document du marché'}>
+                            {source.title}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {preview ? (
               <div className="flex-1 bg-white border border-gray-200 rounded-lg p-8 overflow-y-auto prose max-w-none">

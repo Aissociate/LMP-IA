@@ -8,6 +8,8 @@ export interface SidebarItem {
   id: string;
   label: string;
   icon: React.ElementType;
+  /** Titre de rubrique affiché au-dessus de cet élément. */
+  section?: string;
 }
 
 interface SidebarProps {
@@ -30,7 +32,7 @@ const MODE_UI = {
   },
   reponse: {
     label: "Réponse aux appels d'offres",
-    workspaceLabel: 'Entreprise cliente',
+    workspaceLabel: 'Client en cours',
     emptyLabel: 'Aucune entreprise cliente',
     icon: Building2,
     active: 'bg-blue-600 text-white shadow-sm',
@@ -95,6 +97,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, items,
 
             return (
               <li key={item.id}>
+                {item.section && (
+                  <p className={`px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>{item.section}</p>
+                )}
                 <button
                   onClick={() => onTabChange(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all duration-200 focus-visible-ring ${
@@ -122,7 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange, items,
           }`}
         >
           <ArrowLeftRight className="w-4 h-4" />
-          Changer d'espace
+          Créer / répondre : changer
         </button>
         <button
           onClick={() => signOut()}

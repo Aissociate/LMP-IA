@@ -46,6 +46,10 @@ export interface KnowledgeFile {
   extraction_status?: 'pending' | 'processing' | 'completed' | 'error';
   extraction_error?: string;
   updated_at?: string;
+  summary?: string;
+  keywords?: string[];
+  pinned?: boolean;
+  char_count?: number;
 }
 
 export interface MarketStats {
@@ -195,6 +199,58 @@ export interface CreationDetails {
   variants_allowed?: boolean;
   needs?: string;
   specific_clauses?: string;
+  /** Demande initiale de l'utilisateur, telle que saisie dans l'assistant. */
+  brief?: string;
+  /** Note de cadrage arrêtée par le directeur de consultation : tous les agents la suivent. */
+  framing?: string;
+  /** Points que l'analyste n'a pas pu déduire et que l'utilisateur doit confirmer. */
+  open_questions?: string[];
+}
+
+export type ContextScope = 'general' | AppMode;
+
+/** Document d'une bibliothèque de contexte (paramétrage), avec sa fiche rédigée par l'IA. */
+export interface ContextDocument {
+  id: string;
+  user_id: string;
+  scope: ContextScope;
+  category: string;
+  folder: string;
+  title: string;
+  file_name?: string | null;
+  file_size: number;
+  content?: string;
+  summary: string;
+  keywords: string[];
+  char_count: number;
+  pinned: boolean;
+  status: 'pret' | 'fiche_en_cours' | 'erreur';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewIssue {
+  gravite: 'bloquant' | 'important' | 'mineur';
+  passage: string;
+  probleme: string;
+  correction: string;
+}
+
+/** Verdict de l'agent de contrôle sur un livrable. */
+export interface PieceReview {
+  verdict: 'conforme' | 'reserves';
+  score: number;
+  issues: ReviewIssue[];
+  points_a_confirmer: string[];
+  /** Nombre de passes de correction effectuées par le rédacteur. */
+  corrections: number;
+  checked_at: string;
+}
+
+export interface PieceSource {
+  ref: string;
+  title: string;
+  origin: 'bibliotheque' | 'dossier' | 'marche';
 }
 
 export interface MarketPiece {
@@ -206,6 +262,8 @@ export interface MarketPiece {
   title: string;
   content: string;
   instructions: string;
+  review?: PieceReview | null;
+  sources?: PieceSource[] | null;
   created_at: string;
   updated_at: string;
 }

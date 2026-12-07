@@ -58,7 +58,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
-    const savedMode = localStorage.getItem(modeKey(userId));
+    // Le choix « créer / répondre » est proposé à chaque connexion : il ne survit qu'à un rechargement de page.
+    localStorage.removeItem(modeKey(userId));
+    const savedMode = sessionStorage.getItem(modeKey(userId));
     setModeState(savedMode === 'creation' || savedMode === 'reponse' ? savedMode : null);
     setActiveIds({
       acheteur: localStorage.getItem(activeKey(userId, 'acheteur')) || undefined,
@@ -93,8 +95,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setMode = useCallback((next: AppMode | null) => {
     setModeState(next);
     if (!userId) return;
-    if (next) localStorage.setItem(modeKey(userId), next);
-    else localStorage.removeItem(modeKey(userId));
+    if (next) sessionStorage.setItem(modeKey(userId), next);
+    else sessionStorage.removeItem(modeKey(userId));
   }, [userId]);
 
   const kind = mode ? KIND_BY_MODE[mode] : null;

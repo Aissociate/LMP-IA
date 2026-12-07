@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
-  FileText,
   Search,
   Settings as SettingsIcon,
   Shield,
@@ -13,6 +12,7 @@ import {
   Landmark,
   FilePlus2,
   BookOpen,
+  Layers,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
@@ -22,7 +22,6 @@ import { Sidebar, SidebarItem } from './Sidebar';
 import { ModeSelection } from '../Workspaces/ModeSelection';
 import { WorkspaceManager } from '../Workspaces/WorkspaceManager';
 import { Dashboard } from '../Dashboard/Dashboard';
-import { MarketList } from '../Markets/MarketList';
 import { MarketSearch } from '../MarketSearch/MarketSearch';
 import { MarketSentinel } from '../MarketSearch/MarketSentinel';
 import { Settings } from '../Settings/Settings';
@@ -33,51 +32,60 @@ import { Assistant } from '../Assistant/Assistant';
 import { SecureVault } from '../SecureVault/SecureVault';
 import { Formation } from '../Formation/Formation';
 import { BugReportButton } from '../Common/BugReportButton';
-import { SetupBanner } from '../Common/SetupBanner';
 import { CreationMarketList } from '../Creation/CreationMarketList';
+import { ContextSettings } from '../ContextSettings/ContextSettings';
+import { ClientsHome } from '../Clients/ClientsHome';
+import { ClientFolder, ClientTab } from '../Clients/ClientFolder';
 
 const WORKSPACE_TAB = 'espaces';
+const CONTEXT_TAB = 'parametrage';
 
 const RESPONSE_ITEMS: SidebarItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-  { id: 'recherche-marches', label: 'Recherche de marchés', icon: Search },
+  { id: 'clients', label: 'Mes clients', icon: Building2 },
+  { id: 'dashboard', label: 'Tableau de bord', icon: BarChart3 },
+  { id: 'recherche-marches', label: 'Recherche de marchés', icon: Search, section: 'Trouver des marchés' },
   { id: 'surveillance-marches', label: 'Market Sentinel™', icon: Shield },
-  { id: 'marche', label: 'Réponses en cours', icon: FileText },
-  { id: 'assistant', label: 'Assistant IA', icon: MessageSquare },
+  { id: 'assistant', label: 'Assistant IA', icon: MessageSquare, section: 'Outils' },
   { id: 'coffre-fort', label: 'Coffre-Fort', icon: Lock },
-  { id: WORKSPACE_TAB, label: 'Entreprises clientes', icon: Building2 },
   { id: 'formation', label: 'Formation', icon: GraduationCap },
-  { id: 'parametres', label: 'Paramètres', icon: SettingsIcon },
   { id: 'labo', label: 'Labo', icon: Beaker },
+  { id: CONTEXT_TAB, label: 'Paramétrage', icon: Layers, section: 'Réglages' },
+  { id: 'parametres', label: 'Mon compte', icon: SettingsIcon },
 ];
 
 const CREATION_ITEMS: SidebarItem[] = [
-  { id: 'marches-a-creer', label: 'Marchés à créer', icon: FilePlus2 },
-  { id: WORKSPACE_TAB, label: "Donneurs d'ordre", icon: Landmark },
-  { id: 'base-documentaire', label: 'Base documentaire', icon: BookOpen },
-  { id: 'parametres', label: 'Paramètres', icon: SettingsIcon },
+  { id: 'marches-a-creer', label: 'Mes marchés', icon: FilePlus2 },
+  { id: WORKSPACE_TAB, label: "Donneurs d'ordre", icon: Landmark, section: 'Contexte des acheteurs' },
+  { id: 'base-documentaire', label: "Documents du donneur d'ordre", icon: BookOpen },
+  { id: CONTEXT_TAB, label: 'Paramétrage', icon: Layers, section: 'Réglages' },
+  { id: 'parametres', label: 'Mon compte', icon: SettingsIcon },
 ];
 
 const ADMIN_ITEM: SidebarItem = { id: 'admin', label: 'Administration', icon: Shield };
 
 const DEFAULT_TAB: Record<AppMode, string> = {
   creation: 'marches-a-creer',
-  reponse: 'dashboard',
+  reponse: 'clients',
 };
 
 /** Onglets utilisables sans conteneur actif (ils ne lisent aucun contexte client). */
-const TABS_WITHOUT_WORKSPACE = new Set([WORKSPACE_TAB, 'parametres', 'admin', 'formation', 'labo', 'coffre-fort']);
+const TABS_WITHOUT_WORKSPACE = new Set([WORKSPACE_TAB, CONTEXT_TAB, 'clients', 'marches-a-creer', 'parametres', 'admin', 'formation', 'labo', 'coffre-fort']);
 
 export const AppShell: React.FC = () => {
   const { isAdmin } = useAuth();
   const { isDark } = useTheme();
-  const { mode, activeWorkspace, loading } = useWorkspace();
+  const { mode, activeWorkspace, setActiveWorkspaceId, loading } = useWorkspace();
   const [tabs, setTabs] = useState<Record<AppMode, string>>(DEFAULT_TAB);
+  /** Dossier client ouvert depuis « Mes clients », et son onglet d'arrivée. */
+  const [clientFolder, setClientFolder] = useState<{ open: boolean; tab: ClientTab }>({ open: false, tab: 'marches' });
 
   if (!mode) return <ModeSelection />;
 
   const activeTab = tabs[mode];
-  const setActiveTab = (tab: string) => setTabs(prev => ({ ...prev, [mode]: tab }));
+  const setActiveTab = (tab: string) => {
+    if (tab === 'clients') setClientFolder({ open: false, tab: 'marches' });
+    setTabs(prev => ({ ...prev, [mode]: tab }));
+  };
   const baseItems = mode === 'creation' ? CREATION_ITEMS : RESPONSE_ITEMS;
   const items = isAdmin ? [...baseItems, ADMIN_ITEM] : baseItems;
 
@@ -85,6 +93,8 @@ export const AppShell: React.FC = () => {
     switch (activeTab) {
       case WORKSPACE_TAB:
         return <WorkspaceManager />;
+      case CONTEXT_TAB:
+        return <ContextSettings mode={mode} />;
       case 'parametres':
         return <Settings mode={mode} />;
       case 'admin':
@@ -100,8 +110,8 @@ export const AppShell: React.FC = () => {
         return <MarketSearch />;
       case 'surveillance-marches':
         return <MarketSentinel />;
-      case 'marche':
-        return <MarketList />;
+      case 'dashboard':
+        return <Dashboard />;
       case 'coffre-fort':
         return <SecureVault />;
       case 'assistant':
@@ -111,7 +121,17 @@ export const AppShell: React.FC = () => {
       case 'labo':
         return <Labo />;
       default:
-        return <Dashboard />;
+        return clientFolder.open && activeWorkspace ? (
+          <ClientFolder initialTab={clientFolder.tab} onBack={() => setClientFolder({ open: false, tab: 'marches' })} />
+        ) : (
+          <ClientsHome
+            onOpen={(id, tab) => {
+              setActiveWorkspaceId(id);
+              setClientFolder({ open: true, tab: (tab as ClientTab) || 'marches' });
+            }}
+            onManage={() => setActiveTab(WORKSPACE_TAB)}
+          />
+        );
     }
   };
 
@@ -147,9 +167,6 @@ export const AppShell: React.FC = () => {
     <div className={`min-h-screen ${isDark ? 'bg-gray-900' : 'bg-gray-50'} flex transition-colors duration-200`}>
       <Sidebar activeTab={activeTab} onTabChange={setActiveTab} items={items} workspaceTab={WORKSPACE_TAB} />
       <div className="flex-1 ml-64 flex flex-col">
-        {mode === 'reponse' && activeWorkspace && (
-          <SetupBanner key={activeWorkspace.id} onNavigate={setActiveTab} />
-        )}
         {/* La clé force le rechargement complet de l'écran quand on change de mode ou de conteneur. */}
         <main className="flex-1" key={`${mode}-${activeWorkspace?.id || 'aucun'}`}>
           {renderContent()}

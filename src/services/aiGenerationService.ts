@@ -2,6 +2,7 @@ import { openRouterService } from '../lib/openrouter';
 import { LogService } from './logService';
 import { ContextService, CompanyProfileContext, UserProfileContext } from './contextService';
 import { supabase } from '../lib/supabase';
+import { produceSection } from '../agents/responsePipeline';
 
 interface GenerationParams {
   sectionId: string;
@@ -105,6 +106,16 @@ export class AIGenerationService {
       const finalPrompt = this.buildFinalPrompt(globalPrompt, prompt, sectionTitle);
       this.logService.addLog(`Prompt final: ${finalPrompt.length} caractères`);
 
+      // Les sections du mémoire passent par l'équipe d'agents : bibliothèque de réponse,
+      // dossier du client, stratégie, puis contrôle et correction.
+      if (sectionId !== 'ideal_format_analysis') {
+        try {
+          return await this.generateWithAgents(params, finalPrompt);
+        } catch (agentError) {
+          this.logService.addLog(`⚠️ Équipe d'agents indisponible (${(agentError as Error).message}) : rédaction directe`);
+        }
+      }
+
       const contextualPrompt = this.contextService.buildContextualPrompt(
         finalPrompt,
         sectionTitle,
@@ -139,6 +150,58 @@ Une erreur s'est produite lors de la génération du contenu : ${errorMessage}
 
 Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
     }
+  }
+
+  private formatImageAssets(imageAssets: any[]): string {
+    const valid = imageAssets.filter(asset => asset.ai_description);
+    if (valid.length === 0) return '';
+    const lines = valid.map(asset => `- ${asset.name} : ${asset.ai_description} — code d'insertion : ![${asset.name}](asset:${asset.id})`);
+    return [
+      '=== IMAGES DISPONIBLES ===',
+      ...lines,
+      "(N'insère une image, avec son code d'insertion exact, que si elle illustre vraiment cette section.)",
+      '=== FIN DES IMAGES ===',
+    ].join('\n');
+  }
+
+  private async generateWithAgents(params: GenerationParams, finalPrompt: string): Promise<string> {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('utilisateur non connecté');
+
+    const profile = params.companyProfile;
+    const companyBlock = profile?.company_name
+      ? this.contextService.formatCompanyProfileForPrompt(profile)
+      : ["=== PROFIL DE L'ENTREPRISE CANDIDATE ===", "(Aucun profil renseigné : n'invente aucune information sur l'entreprise.)", '=== FIN ==='].join('\n');
+
+    const result = await produceSection({
+      userId: user.id,
+      sectionTitle: params.sectionTitle,
+      instructions: finalPrompt,
+      market: params.marketContext || null,
+      companyBlock,
+      imagesBlock: this.formatImageAssets(params.imageAssets || []),
+      useMarketContext: params.useMarketContext,
+      useClientDocuments: params.useKnowledgeContext,
+      onStep: step => {
+        if (step.status === 'en_cours') this.logService.addLog(`🧑‍💼 ${step.name} — ${step.label}`);
+        else if (step.status === 'termine' && step.detail) this.logService.addLog(`   ✓ ${step.name} : ${step.detail}`);
+        else if (step.status === 'erreur') this.logService.addLog(`   ✗ ${step.name} : ${step.detail}`);
+      },
+    });
+
+    if (result.sources.length > 0) {
+      this.logService.addLog(`📚 Sources utilisées pour « ${params.sectionTitle} » : ${result.sources.join(', ')}`);
+    }
+    if (result.review) {
+      const r = result.review;
+      this.logService.addLog(
+        `🛡️ Contrôle de « ${params.sectionTitle} » : ${r.verdict === 'conforme' ? 'conforme' : 'réserves'} (${r.score}/100, ${r.corrections} correction)`
+      );
+      r.issues.filter(i => i.gravite !== 'mineur').forEach(i => this.logService.addLog(`   ⚠️ ${i.probleme}`));
+      r.points_a_confirmer.forEach(p => this.logService.addLog(`   ✏️ À confirmer : ${p}`));
+    }
+    this.logService.addLog(`🎉 Section "${params.sectionTitle}" terminée (${result.content.length} caractères)`);
+    return result.content;
   }
 
   private buildFinalPrompt(globalPrompt?: string, sectionPrompt?: string, sectionTitle?: string): string {

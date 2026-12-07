@@ -4,18 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
 import { CreationDetails, Market } from '../../types';
-
-const MARKET_TYPES = ['Travaux', 'Fournitures', 'Services', 'Prestations intellectuelles', "Maîtrise d'œuvre"];
-
-const PROCEDURES = [
-  'Procédure adaptée (MAPA)',
-  "Appel d'offres ouvert",
-  "Appel d'offres restreint",
-  'Procédure avec négociation',
-  'Dialogue compétitif',
-  'Marché sans publicité ni mise en concurrence',
-  'Accord-cadre à bons de commande',
-];
+import { MARKET_TYPES, PROCEDURES } from './pieceCatalog';
 
 interface CreationMarketFormProps {
   market?: Market | null;
@@ -59,7 +48,7 @@ export const CreationMarketForm: React.FC<CreationMarketFormProps> = ({ market, 
     const payload = {
       title: title.trim(),
       reference: reference.trim(),
-      client: activeWorkspace.name,
+      client: market?.client || activeWorkspace.name,
       deadline,
       budget: amount,
       description: (details.needs || '').slice(0, 1000),

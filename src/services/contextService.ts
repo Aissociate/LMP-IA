@@ -265,7 +265,7 @@ export class ContextService {
     return data;
   }
 
-  private formatBuyerForPrompt(buyer: Workspace): string {
+  formatBuyerForPrompt(buyer: Workspace): string {
     const d: BuyerDetails = buyer.details || {};
     const lines: string[] = [];
     const add = (label: string, value?: string | null) => {
@@ -292,7 +292,7 @@ export class ContextService {
     return lines.join('\n');
   }
 
-  private formatCreationMarketForPrompt(market: MarketContext): string {
+  formatCreationMarketForPrompt(market: MarketContext): string {
     const c: CreationDetails = market.creation_details || {};
     const lines: string[] = [];
     const add = (label: string, value?: string | null) => {
@@ -363,7 +363,7 @@ export class ContextService {
     return parts.join('\n\n');
   }
 
-  private formatCompanyProfileForPrompt(profile: CompanyProfileContext): string {
+  formatCompanyProfileForPrompt(profile: CompanyProfileContext): string {
     const sections: string[] = [];
 
     sections.push(`=== PROFIL OFFICIEL DE L'ENTREPRISE CANDIDATE ===`);

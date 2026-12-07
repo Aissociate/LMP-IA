@@ -1,3 +1,15 @@
+export const MARKET_TYPES = ['Travaux', 'Fournitures', 'Services', 'Prestations intellectuelles', "Maîtrise d'œuvre"];
+
+export const PROCEDURES = [
+  'Procédure adaptée (MAPA)',
+  "Appel d'offres ouvert",
+  "Appel d'offres restreint",
+  'Procédure avec négociation',
+  'Dialogue compétitif',
+  'Marché sans publicité ni mise en concurrence',
+  'Accord-cadre à bons de commande',
+];
+
 export interface PieceDefinition {
   type: string;
   shortName: string;

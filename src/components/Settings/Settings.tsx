@@ -35,7 +35,8 @@ export const Settings: React.FC<{ mode?: AppMode }> = ({ mode = 'reponse' }) => 
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const { isDark } = useTheme();
   const { activeWorkspace } = useWorkspace();
-  const showClientTabs = mode === 'reponse' && !!activeWorkspace;
+  // Le contexte d'un client se gère dans son dossier (« Mes clients »), plus ici.
+  const showClientTabs = false && mode === 'reponse' && !!activeWorkspace;
   const tabs = allTabs.filter(tab => showClientTabs || !CLIENT_TABS.includes(tab.id));
 
   const renderContent = () => {
@@ -71,7 +72,7 @@ export const Settings: React.FC<{ mode?: AppMode }> = ({ mode = 'reponse' }) => 
             <User className="w-8 h-8 text-white" />
           </div>
           <div>
-            <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Paramètres</h1>
+            <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Mon compte</h1>
             <p className={`${isDark ? 'text-gray-400' : 'text-gray-600'} mt-2`}>
               {showClientTabs
                 ? `Votre compte, et le contexte de l'entreprise cliente « ${activeWorkspace!.name} »`

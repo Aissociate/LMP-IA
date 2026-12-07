@@ -95,7 +95,7 @@ export const KnowledgeBase: React.FC = () => {
           }
 
           // 2. STOCKAGE DIRECT en base avec le contenu extrait
-          const { error: dbError } = await supabase.from('knowledge_files').insert({
+          const { data: inserted, error: dbError } = await supabase.from('knowledge_files').insert({
             name: file.name,
             file_path: '', // Plus besoin de stocker le fichier physique
             file_size: file.size,
@@ -104,11 +104,19 @@ export const KnowledgeBase: React.FC = () => {
             workspace_id: activeWorkspace.id,
             extracted_content: extractedContent,
             extraction_status: 'completed'
-          });
+          }).select('id').single();
 
           if (dbError) {
             console.error(`Database insert error for ${file.name}:`, dbError);
             throw new Error(`Erreur base de données pour ${file.name}: ${dbError.message}`);
+          }
+
+          // Fiche (résumé et mots-clés) rédigée en arrière-plan : elle sert au documentaliste
+          // pour choisir les documents utiles quand le dossier devient volumineux.
+          if (inserted?.id) {
+            import('../../agents/contextLibrary')
+              .then(({ refreshKnowledgeFiche }) => refreshKnowledgeFiche(inserted.id, file.name, extractedContent))
+              .then(() => fetchFiles());
           }
 
           console.log(`✨ File processed and stored successfully: ${file.name}`);
@@ -285,6 +293,9 @@ export const KnowledgeBase: React.FC = () => {
                       <p className="text-sm text-gray-500">
                         {formatFileSize(file.file_size)} • {formatDate(file.created_at)}
                       </p>
+                      {file.summary && (
+                        <p className="text-xs text-gray-600 mt-1 max-w-3xl line-clamp-2" title={file.summary}>{file.summary}</p>
+                      )}
                       {file.error_message && (
                         <p className="text-sm text-red-600 mt-1">
                           ⚠️ {file.error_message}
