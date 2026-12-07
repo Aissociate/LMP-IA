@@ -17,6 +17,8 @@ import { DocumentGenerationService } from '../../services/documentGenerationServ
 import { PDFGenerationService } from '../../services/pdfGenerationService';
 import { useTheme } from '../../hooks/useTheme';
 import { ImageLibraryModal } from '../TechnicalMemory/ImageLibraryModal';
+import { SectionReviewPanel } from '../TechnicalMemory/SectionReviewPanel';
+import { PieceReview } from '../../types';
 
 interface TechnicalMemoryWizardProps {
   isOpen: boolean;
@@ -311,10 +313,18 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
     logService.addLog('Chargement des sections sauvegardees...');
 
     try {
-      const { data: existingSections, error } = await supabase
+      let { data: existingSections, error }: { data: any[] | null; error: any } = await supabase
         .from('memo_sections')
-        .select('id, title, section_id, content, created_at')
+        .select('id, title, section_id, content, created_at, review, sources')
         .eq('market_id', marketId);
+
+      // Base sans les colonnes de contrôle : on charge les sections sans leur verdict.
+      if (error) {
+        ({ data: existingSections, error } = await supabase
+          .from('memo_sections')
+          .select('id, title, section_id, content, created_at')
+          .eq('market_id', marketId));
+      }
 
       if (error) {
         logService.addLog(`Erreur chargement sections: ${error.message}`);
@@ -332,7 +342,9 @@ export const TechnicalMemoryWizard: React.FC<TechnicalMemoryWizardProps> = ({
             logService.addLog(`   Section "${section.title}" restauree (${Math.round((existingSection.content?.length || 0) / 1000)}k chars)`);
             return {
               ...section,
-              content: existingSection.content || ''
+              content: existingSection.content || '',
+              review: existingSection.review || null,
+              sources: existingSection.sources || null
             };
           }
           return section;
@@ -531,7 +543,11 @@ Consignes:
         if (section) {
           const isGenerated = updates.isGenerating === false;
           if (isGenerated) {
-            saveSectionToDb(sectionId, section.title, updates.content);
+            // Une rédaction par l'IA remplace aussi le verdict précédent, même par « non contrôlée ».
+            saveSectionToDb(sectionId, section.title, updates.content, {
+              review: updates.review ?? null,
+              sources: updates.sources ?? null
+            });
           } else {
             if (saveTimers.current[sectionId]) {
               clearTimeout(saveTimers.current[sectionId]);
@@ -547,7 +563,18 @@ Consignes:
     });
   };
 
-  const saveSectionToDb = async (sectionId: string, title: string, content: string) => {
+  /** Enregistré à part : le texte de la section reste sauvegardé même si le verdict ne peut pas l'être. */
+  const saveSectionControl = async (rowId: string, title: string, control: { review: PieceReview | null; sources: string[] | null }) => {
+    const { error } = await supabase.from('memo_sections').update({ review: control.review, sources: control.sources }).eq('id', rowId);
+    if (error) logService.addLog(`Verdict de "${title}" non enregistré: ${error.message}`);
+  };
+
+  const saveSectionToDb = async (
+    sectionId: string,
+    title: string,
+    content: string,
+    control?: { review: PieceReview | null; sources: string[] | null }
+  ) => {
     try {
       const currentMemoryId = memoryId || await ensureMemoryRecord();
       if (!currentMemoryId || !user?.id) return;
@@ -589,9 +616,10 @@ Consignes:
           logService.addLog(`Erreur sauvegarde auto "${title}": ${error.message}`);
           return;
         }
+        if (control) await saveSectionControl(existing.id, title, control);
       } else {
         const sectionIndex = defaultSections.findIndex(s => s.id === sectionId);
-        const { error } = await supabase
+        const { data: created, error } = await supabase
           .from('memo_sections')
           .insert({
             memory_id: currentMemoryId,
@@ -602,12 +630,15 @@ Consignes:
             content,
             order_index: sectionIndex >= 0 ? sectionIndex : 0,
             is_generated: true
-          });
+          })
+          .select('id')
+          .single();
 
         if (error) {
           logService.addLog(`Erreur sauvegarde auto "${title}": ${error.message}`);
           return;
         }
+        if (control && created?.id) await saveSectionControl(created.id, title, control);
       }
 
       logService.addLog(`Section "${title}" sauvegardee automatiquement`);
@@ -642,7 +673,8 @@ Consignes:
 
       await handleSectionUpdate(sectionId, {
         content: generatedContent,
-        isGenerating: false
+        isGenerating: false,
+        ...aiGenerationService.getSectionControl(sectionId)
       });
 
       // Émettre un événement pour mettre à jour le dashboard
@@ -1302,12 +1334,17 @@ Consignes:
 
             {/* Zone de contenu maximisée */}
             {currentSection && (
-              <div className="flex-1 overflow-hidden">
-                <SectionEditor
-                  section={currentSection}
-                  onToggleEdit={() => handleSectionUpdate(activeSection, { isEditing: !currentSection.isEditing })}
-                  onContentChange={(content) => handleSectionUpdate(activeSection, { content })}
-                />
+              <div className="flex-1 overflow-hidden flex flex-col">
+                {currentSection.content && !currentSection.isGenerating && (
+                  <SectionReviewPanel key={activeSection} review={currentSection.review} sources={currentSection.sources} />
+                )}
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  <SectionEditor
+                    section={currentSection}
+                    onToggleEdit={() => handleSectionUpdate(activeSection, { isEditing: !currentSection.isEditing })}
+                    onContentChange={(content) => handleSectionUpdate(activeSection, { content })}
+                  />
+                </div>
               </div>
             )}
           </div>

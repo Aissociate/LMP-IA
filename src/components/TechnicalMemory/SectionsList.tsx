@@ -1,4 +1,5 @@
 import React from 'react';
+import { ShieldCheck, ShieldAlert } from 'lucide-react';
 import { Section } from '../../types/technicalMemory';
 
 interface SectionsListProps {
@@ -56,7 +57,13 @@ export const SectionsList: React.FC<SectionsListProps> = ({
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
                       <span className="font-medium text-xs">{section.title}</span>
-                      {hasContent && !isActive && !section.isGenerating && (
+                      {hasContent && !section.isGenerating && section.review ? (
+                        section.review.verdict === 'reserves' ? (
+                          <span title="Contrôle : des réserves subsistent" className="flex-shrink-0"><ShieldAlert className={`w-4 h-4 ${isActive ? 'text-amber-200' : 'text-amber-500'}`} /></span>
+                        ) : (
+                          <span title="Contrôle : section conforme" className="flex-shrink-0"><ShieldCheck className={`w-4 h-4 ${isActive ? 'text-white' : 'text-emerald-600'}`} /></span>
+                        )
+                      ) : hasContent && !isActive && !section.isGenerating && (
                         <div className="w-1.5 h-1.5 bg-green-500 rounded-full"></div>
                       )}
                       {section.isGenerating && (

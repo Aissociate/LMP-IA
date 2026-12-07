@@ -3,6 +3,12 @@ import { LogService } from './logService';
 import { ContextService, CompanyProfileContext, UserProfileContext } from './contextService';
 import { supabase } from '../lib/supabase';
 import { produceSection } from '../agents/responsePipeline';
+import { PieceReview } from '../types';
+
+export interface SectionControl {
+  review: PieceReview | null;
+  sources: string[];
+}
 
 interface GenerationParams {
   sectionId: string;
@@ -25,6 +31,7 @@ export class AIGenerationService {
   private logService: LogService;
   private contextService: ContextService;
   private adminPromptsCache: Record<string, string> | null = null;
+  private sectionControls = new Map<string, SectionControl>();
 
   constructor() {
     this.logService = LogService.getInstance();
@@ -73,6 +80,14 @@ export class AIGenerationService {
     return adminPrompts[sectionId] || null;
   }
 
+  /**
+   * Verdict et sources de la dernière rédaction d'une section. Vide si la section a été
+   * rédigée directement, sans l'équipe d'agents : elle n'a alors pas été contrôlée.
+   */
+  getSectionControl(sectionId: string): SectionControl {
+    return this.sectionControls.get(sectionId) || { review: null, sources: [] };
+  }
+
   clearPromptsCache(): void {
     this.adminPromptsCache = null;
   }
@@ -94,6 +109,7 @@ export class AIGenerationService {
       useMarketPro = false
     } = params;
 
+    this.sectionControls.delete(sectionId);
     this.logService.addLog(`Génération de la section: ${sectionTitle}`);
     this.logService.addLog(`Contextes utilisés:`);
     this.logService.addLog(`   Profil entreprise: ${companyProfile?.company_name ? `OUI (${companyProfile.company_name})` : 'NON'}`);
@@ -189,6 +205,8 @@ Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
       },
     });
 
+    this.sectionControls.set(params.sectionId, { review: result.review, sources: result.sources });
+
     if (result.sources.length > 0) {
       this.logService.addLog(`📚 Sources utilisées pour « ${params.sectionTitle} » : ${result.sources.join(', ')}`);
     }
@@ -254,7 +272,7 @@ Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
         });
 
         this.logService.addLog(`✅ ${section.title} terminé (${generatedContent.length} caractères)`);
-        await onSectionUpdate(section.id, { content: generatedContent, isGenerating: false });
+        await onSectionUpdate(section.id, { content: generatedContent, isGenerating: false, ...this.getSectionControl(section.id) });
 
         return { success: true, sectionTitle: section.title };
       } catch (error) {
