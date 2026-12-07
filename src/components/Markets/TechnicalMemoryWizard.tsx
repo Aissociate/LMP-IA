@@ -681,6 +681,10 @@ Consignes:
         sectionTitle: section.title,
         useMarketPro: false,
         prompt,
+        // La section s'appuie sur les autres sections déjà rédigées du mémoire.
+        previousSections: sections
+          .filter(other => other.id !== sectionId && other.isEnabled !== false && other.content.trim())
+          .map(other => ({ title: other.title, content: other.content })),
         globalPrompt,
         marketContext,
         knowledgeContext,
@@ -752,6 +756,7 @@ Consignes:
     const updatedSections = sections.map(section => ({
       ...section,
       isGenerating: true,
+      isQueued: true,
       content: ''
     }));
     setSections(updatedSections);

@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { PieceReview } from '../types';
-import { BUDGET, formatDocuments, gatherContext } from './contextLibrary';
+import { BUDGET, WrittenText, formatDocuments, formatWritten, gatherContext } from './contextLibrary';
 import { REVIEW_SHAPE, formatIssues, normalizeReview } from './creationPipeline';
 import { StepListener, TeamConfig, isAgentEnabled, loadTeamConfig, runAgent, runAgentJson } from './harness';
 
@@ -132,6 +132,24 @@ export interface SectionResult {
   sources: string[];
 }
 
+/**
+ * Ordre de rédaction d'un mémoire : la compréhension du besoin d'abord, puis la
+ * méthode, l'organisation et les moyens qui en découlent ; la lettre d'engagement et
+ * la page de garde en dernier, car elles résument le reste. L'ordre du mémoire ne change pas.
+ */
+export const SECTION_WRITING_ORDER = [
+  'comprehension_besoin', 'methodologie_execution', 'organisation_gouvernance', 'moyens_humains_materiels',
+  'planification_phasage', 'qsse', 'gestion_documentaire', 'engagements_kpi', 'annexes', 'lettre_engagement', 'page_garde',
+];
+
+export const inSectionWritingOrder = <T extends { id: string }>(sections: T[]): T[] => {
+  const rank = (id: string) => {
+    const r = SECTION_WRITING_ORDER.indexOf(id);
+    return r === -1 ? SECTION_WRITING_ORDER.length : r;
+  };
+  return [...sections].sort((a, b) => rank(a.id) - rank(b.id));
+};
+
 export async function produceSection(params: {
   userId: string;
   sectionTitle: string;
@@ -144,6 +162,8 @@ export async function produceSection(params: {
   imagesBlock: string;
   useMarketContext: boolean;
   useClientDocuments: boolean;
+  /** Sections déjà rédigées du même mémoire, dans l'ordre du mémoire. */
+  previousSections?: WrittenText[];
   onStep?: StepListener;
 }): Promise<SectionResult> {
   const config = await loadTeamConfig(params.userId, 'reponse');
@@ -174,6 +194,12 @@ export async function produceSection(params: {
   );
   const tender = market ? formatTenderDocuments(market) : '';
   const strategyBlock = strategy ? `=== STRATÉGIE ARRÊTÉE PAR LE DIRECTEUR DE RÉPONSE ===\n${strategy}\n=== FIN DE LA STRATÉGIE ===` : '';
+  const writtenBlock = formatWritten(
+    'SECTIONS DÉJÀ RÉDIGÉES DU MÊME MÉMOIRE',
+    "Elles engagent l'entreprise : reprends les mêmes noms, effectifs, moyens, délais, chiffres et engagements, ne les contredis pas, et renvoie à une section par son titre plutôt que de la répéter",
+    params.previousSections || [],
+    50_000
+  );
   const marketLine = market
     ? `=== APPEL D'OFFRES ===\nTitre : ${market.title || ''}\nRéférence : ${market.reference || ''}\nAcheteur : ${market.client || ''}${market.description ? `\nDescription : ${market.description}` : ''}\n=== FIN ===`
     : '';
@@ -190,6 +216,7 @@ export async function produceSection(params: {
     marketLine,
     tender,
     strategyBlock,
+    writtenBlock,
   ];
 
   let content = await runAgent({
@@ -197,7 +224,7 @@ export async function produceSection(params: {
     agentKey: 'redacteur_memoire',
     label: `Rédige la section : ${params.sectionTitle}`,
     context,
-    task: `Rédige la section « ${params.sectionTitle} » du mémoire technique.\n\n${params.instructions}\n\nRends uniquement le contenu de la section, en Markdown, sans introduction ni commentaire.`,
+    task: `Rédige la section « ${params.sectionTitle} » du mémoire technique.\n\n${params.instructions}${writtenBlock ? `\n\nCette section s'inscrit dans un mémoire déjà en partie rédigé : reste strictement cohérente avec les sections déjà rédigées et ne répète pas ce qu'elles développent.` : ''}\n\nRends uniquement le contenu de la section, en Markdown, sans introduction ni commentaire.`,
     onStep: params.onStep,
   });
 
@@ -209,12 +236,13 @@ export async function produceSection(params: {
       config,
       agentKey: 'controleur',
       label: corrections ? `Recontrôle la section corrigée : ${params.sectionTitle}` : `Contrôle la section : ${params.sectionTitle}`,
-      context: [params.companyBlock, clientDocs, marketLine, tender, strategyBlock, `=== SECTION À CONTRÔLER : ${params.sectionTitle} ===\n${content}\n=== FIN DE LA SECTION ===`],
+      context: [params.companyBlock, clientDocs, marketLine, tender, strategyBlock, writtenBlock, `=== SECTION À CONTRÔLER : ${params.sectionTitle} ===\n${content}\n=== FIN DE LA SECTION ===`],
       task: `Contrôle cette section du mémoire technique. Consignes données au rédacteur : ${params.instructions.slice(0, 1500)}
 
 Relève :
 - tout fait sur l'entreprise (nom, SIRET, effectif, certification, matériel, référence, chiffre) absent de son profil et de son dossier : gravité « bloquant » ;
 - toute exigence ou tout critère du dossier de consultation concerné par cette section et laissé sans réponse : « important » ;
+- toute contradiction avec une section déjà rédigée (nom, effectif, moyen, délai, chiffre, engagement) : « important » ;
 - un texte générique qui pourrait convenir à n'importe quel marché, ou qui ne suit pas les consignes : « important » ;
 - les maladresses de forme : « mineur ».
 Les mentions « [À compléter] » ne sont pas des défauts : liste-les dans "points_a_confirmer" avec l'information attendue.

@@ -461,6 +461,30 @@ export function formatDocuments(heading: string, note: string, docs: LoadedDocum
   return `=== ${heading} ===\n(${note})\n\n${body}\n=== FIN : ${heading} ===`;
 }
 
+export interface WrittenText {
+  title: string;
+  content: string;
+}
+
+/**
+ * Met en forme les documents déjà rédigés du même dossier, pour que le suivant s'y
+ * réfère. Le budget est partagé à parts égales ; un texte trop long est coupé en
+ * gardant son début, où se trouvent l'objet, les définitions et le plan.
+ */
+export function formatWritten(heading: string, note: string, items: WrittenText[], budget = 90_000): string {
+  const written = items.filter(i => i.content.trim());
+  if (written.length === 0) return '';
+  const share = Math.max(4_000, Math.floor(budget / written.length));
+  const body = written
+    .map(i => {
+      const text = i.content.trim();
+      const kept = text.length > share ? `${text.slice(0, share)}\n[… suite non reproduite]` : text;
+      return `--- ${i.title} ---\n${kept}`;
+    })
+    .join('\n\n');
+  return `=== ${heading} ===\n(${note})\n\n${body}\n=== FIN : ${heading} ===`;
+}
+
 export const toSources = (docs: LoadedDocument[]): PieceSource[] =>
   docs.map(d => ({ ref: d.ref, title: d.title, origin: d.origin }));
 

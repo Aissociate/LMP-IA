@@ -9,8 +9,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { ContextService, KnowledgeContext, MarketContext } from '../../services/contextService';
 import { Market, MarketPiece, PieceReview, PieceSource, Workspace } from '../../types';
 import { PIECE_CATALOG, PieceDefinition } from './pieceCatalog';
-import { CoherenceReport, CreationContext, buildFraming, loadCreationContext, loadLastCoherence, producePiece, savePiece } from '../../agents/creationPipeline';
-import { runPool } from '../../agents/harness';
+import { CoherenceReport, CreationContext, buildFraming, loadCreationContext, loadLastCoherence, inWritingOrder, producePiece, savePiece, WrittenPiece } from '../../agents/creationPipeline';
 
 interface PieceState {
   content: string;
@@ -132,7 +131,11 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
     return creationContext.current;
   };
 
-  const generate = async (def: PieceDefinition) => {
+  /**
+   * `chain` porte les textes rédigés pendant une rédaction en chaîne : l'état React
+   * n'est pas encore à jour quand la pièce suivante démarre.
+   */
+  const generate = async (def: PieceDefinition, chain?: Record<string, string>) => {
     if (!user || !buyer || !marketContext) {
       setError("Le contexte du donneur d'ordre n'a pas pu être chargé.");
       return;
@@ -143,9 +146,15 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
     setActivity(prev => ({ ...prev, [def.type]: 'Le directeur de consultation prépare le cadrage…' }));
     try {
       const ctx = await getCreationContext();
+      // La pièce s'appuie sur les autres pièces déjà rédigées du dossier.
+      const previous: WrittenPiece[] = PIECE_CATALOG
+        .filter(other => other.type !== def.type)
+        .map(other => ({ def: other, content: chain?.[other.type] ?? pieces[other.type]?.content ?? '' }))
+        .filter(p => p.content.trim());
       const result = await producePiece(ctx, def, instructions, step => {
         if (step.status === 'en_cours') setActivity(prev => ({ ...prev, [def.type]: `${step.name} — ${step.label.toLowerCase()}…` }));
-      });
+      }, previous);
+      if (chain) chain[def.type] = result.content;
       patchPiece(def.type, { content: result.content, review: result.review, sources: result.sources });
       await savePiece(ctx, def, result, instructions);
       patchPiece(def.type, { savedContent: result.content, savedInstructions: instructions });
@@ -162,7 +171,9 @@ export const MarketPiecesWorkshop: React.FC<MarketPiecesWorkshopProps> = ({ mark
 
   const generateMissing = async () => {
     const missing = PIECE_CATALOG.filter(def => !(pieces[def.type]?.content || '').trim());
-    await runPool(missing, 3, generate);
+    // Une pièce après l'autre, dans l'ordre de rédaction : chacune lit les précédentes.
+    const chain: Record<string, string> = {};
+    for (const def of inWritingOrder(missing)) await generate(def, chain);
   };
 
   const handleSave = async () => {

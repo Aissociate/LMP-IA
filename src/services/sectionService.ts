@@ -34,7 +34,7 @@ export class SectionService {
 
   markAllEmptySectionsAsGenerating(sections: Section[]): Section[] {
     return sections.map(section => 
-      !section.content ? { ...section, isGenerating: true } : section
+      !section.content ? { ...section, isGenerating: true, isQueued: true } : section
     );
   }
 }

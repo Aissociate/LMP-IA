@@ -30,7 +30,7 @@ export const SectionsList: React.FC<SectionsListProps> = ({
                     : hasContent
                     ? 'bg-green-50 border border-green-200 text-green-800 hover:bg-green-100'
                    : section.isGenerating
-                   ? 'bg-purple-50 border border-purple-200 text-purple-800 animate-pulse'
+                   ? `bg-purple-50 border border-purple-200 text-purple-800 ${section.isQueued ? '' : 'animate-pulse'}`
                     : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
                 }`}
               >
@@ -66,13 +66,13 @@ export const SectionsList: React.FC<SectionsListProps> = ({
                       ) : hasContent && !isActive && !section.isGenerating && (
                         <div className="w-1.5 h-1.5 bg-green-500 rounded-full"></div>
                       )}
-                      {section.isGenerating && (
+                      {section.isGenerating && !section.isQueued && (
                         <div className="w-1.5 h-1.5 bg-purple-500 rounded-full animate-pulse"></div>
                       )}
                     </div>
                     {section.isGenerating && (
                       <p className="text-xs opacity-70 mt-0.5">
-                        Génération en cours...
+                        {section.isQueued ? 'En attente' : 'Rédaction en cours…'}
                       </p>
                     )}
                   </div>

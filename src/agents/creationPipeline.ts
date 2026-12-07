@@ -3,7 +3,8 @@ import { ContextService, MarketContext } from '../services/contextService';
 import { CreationDetails, PieceReview, PieceSource, ReviewIssue, Workspace } from '../types';
 import { MARKET_TYPES, PIECE_CATALOG, PROCEDURES, PieceDefinition } from '../components/Creation/pieceCatalog';
 import { BUDGET, formatDocuments, gatherContext, toSources } from './contextLibrary';
-import { AgentStep, StepListener, TeamConfig, isAgentEnabled, loadTeamConfig, runAgent, runAgentJson, runPool } from './harness';
+import { formatWritten } from './contextLibrary';
+import { AgentStep, StepListener, TeamConfig, isAgentEnabled, loadTeamConfig, runAgent, runAgentJson } from './harness';
 
 /**
  * Chaîne de création d'un dossier de consultation.
@@ -162,6 +163,33 @@ export async function loadCreationContext(marketId: string, userId: string): Pro
   };
 }
 
+/**
+ * Ordre de rédaction : chaque pièce s'appuie sur celles qui la précèdent. Le besoin
+ * technique d'abord, puis les prix, les clauses, les règles de la consultation, et
+ * enfin les pièces qui résument l'ensemble. L'ordre d'affichage du dossier ne change pas.
+ */
+export const WRITING_ORDER = ['cctp', 'bpu_dqe', 'ccap', 'rc', 'grille_analyse', 'ae', 'aapc'];
+
+const writingRank = (type: string) => {
+  const rank = WRITING_ORDER.indexOf(type);
+  return rank === -1 ? WRITING_ORDER.length : rank;
+};
+
+export const inWritingOrder = <T extends { type: string }>(defs: T[]): T[] =>
+  [...defs].sort((a, b) => writingRank(a.type) - writingRank(b.type));
+
+export interface WrittenPiece {
+  def: PieceDefinition;
+  content: string;
+}
+
+const writtenBlock = (previous: WrittenPiece[]) =>
+  formatWritten(
+    'PIÈCES DÉJÀ RÉDIGÉES DU MÊME DOSSIER',
+    "Elles font foi : reprends exactement leur objet, leurs lots, durées, délais, critères, pondérations, pénalités et forme des prix, et ne renvoie qu'à des articles qui y existent",
+    inWritingOrder(previous.map(p => ({ type: p.def.type, title: `${p.def.shortName} — ${p.def.title}`, content: p.content })))
+  );
+
 const framingBlock = (framing?: string) =>
   framing?.trim() ? `=== NOTE DE CADRAGE (à suivre dans toutes les pièces) ===\n${framing.trim()}\n=== FIN DE LA NOTE DE CADRAGE ===` : '';
 
@@ -231,15 +259,16 @@ export function normalizeReview(raw: Record<string, any>, corrections: number): 
 export const formatIssues = (issues: ReviewIssue[]) =>
   issues.map((i, n) => `${n + 1}. [${i.gravite}] ${i.probleme}${i.passage ? `\n   Passage : « ${i.passage} »` : ''}${i.correction ? `\n   Correction attendue : ${i.correction}` : ''}`).join('\n');
 
-async function reviewPiece(ctx: CreationContext, def: PieceDefinition, content: string, corrections: number, onStep?: StepListener): Promise<PieceReview> {
+async function reviewPiece(ctx: CreationContext, def: PieceDefinition, content: string, corrections: number, onStep?: StepListener, previous: WrittenPiece[] = []): Promise<PieceReview> {
   const raw = await runAgentJson<Record<string, any>>({
     config: ctx.config,
     agentKey: 'controleur',
     label: corrections ? `Recontrôle la pièce corrigée : ${def.shortName}` : `Contrôle la pièce : ${def.shortName}`,
-    context: [...ctx.baseBlocks, framingBlock(ctx.market.creation_details?.framing), `=== PIÈCE À CONTRÔLER : ${def.title} ===\n${content}\n=== FIN DE LA PIÈCE ===`],
+    context: [...ctx.baseBlocks, framingBlock(ctx.market.creation_details?.framing), writtenBlock(previous), `=== PIÈCE À CONTRÔLER : ${def.title} ===\n${content}\n=== FIN DE LA PIÈCE ===`],
     task: `Contrôle cette pièce. Relève :
 - tout fait (nom, adresse, SIRET, montant, date, référence, délai) qui ne figure pas dans le contexte ou le contredit : gravité « bloquant » ;
 - toute incohérence avec la note de cadrage ou la fiche du marché : « bloquant » ou « important » ;
+- toute contradiction avec une pièce déjà rédigée (objet, lots, durée, délais, critères, pondération, pénalités, forme des prix) ou tout renvoi à un article qui n'y existe pas : « important » ;
 - toute clause obligatoire manquante, irrégulière ou inadaptée à la procédure : « important » ;
 - les rubriques attendues absentes ou bâclées : « important » ; les maladresses de forme : « mineur ».
 Les mentions « [À compléter] » ne sont pas des défauts : liste-les dans "points_a_confirmer" avec l'information attendue.
@@ -259,7 +288,8 @@ Les mentions « [À compléter] » ne sont pas des défauts : liste-les dans "po
  * Produit une pièce : sélection des sources, rédaction, contrôle, puis une correction
  * suivie d'un nouveau contrôle si le contrôleur relève un défaut sérieux.
  */
-export async function producePiece(ctx: CreationContext, def: PieceDefinition, extraInstructions = '', onStep?: StepListener): Promise<PieceResult> {
+export async function producePiece(ctx: CreationContext, def: PieceDefinition, extraInstructions = '', onStep?: StepListener, previous: WrittenPiece[] = []): Promise<PieceResult> {
+  const others = previous.filter(p => p.def.type !== def.type);
   const taskSummary = `Rédiger la pièce « ${def.title} » (${def.shortName}) du marché « ${ctx.market.title} », ${ctx.market.creation_details?.market_type || ''}, ${ctx.market.creation_details?.procedure || ''}. ${def.description}`;
   const gathered = await gatherContext({
     userId: ctx.userId,
@@ -275,10 +305,11 @@ export async function producePiece(ctx: CreationContext, def: PieceDefinition, e
     formatDocuments("DOSSIER DU DONNEUR D'ORDRE", "Documents propres à cet acheteur : reprends ses clauses et ses habitudes de rédaction.", gathered.workspace),
     ...ctx.baseBlocks,
     framingBlock(ctx.market.creation_details?.framing),
+    writtenBlock(others),
   ];
   const sources = [...toSources(gathered.library), ...toSources(gathered.workspace), ...ctx.marketSources];
 
-  const writingTask = `Rédige la pièce : ${def.title}.\n\n${def.instructions}${extraInstructions.trim() ? `\n\nConsignes complémentaires de l'utilisateur :\n${extraInstructions.trim()}` : ''}\n\nRends le document complet en Markdown, structuré en articles numérotés, sans introduction ni commentaire. Il doit avoir la longueur et le niveau de détail d'une pièce réelle prête à publier : développe chaque article en clauses précises et opérationnelles, ne résume pas.`;
+  const writingTask = `Rédige la pièce : ${def.title}.\n\n${def.instructions}${extraInstructions.trim() ? `\n\nConsignes complémentaires de l'utilisateur :\n${extraInstructions.trim()}` : ''}${others.length ? `\n\nCette pièce complète celles déjà rédigées : reste strictement cohérente avec elles et renvoie à leurs articles par leur numéro exact plutôt que de les recopier.` : ''}\n\nRends le document complet en Markdown, structuré en articles numérotés, sans introduction ni commentaire. Il doit avoir la longueur et le niveau de détail d'une pièce réelle prête à publier : développe chaque article en clauses précises et opérationnelles, ne résume pas.`;
 
   let content = await runAgent({
     config: ctx.config,
@@ -293,7 +324,7 @@ export async function producePiece(ctx: CreationContext, def: PieceDefinition, e
 
   let review: PieceReview | null = null;
   try {
-    review = await reviewPiece(ctx, def, content, 0, onStep);
+    review = await reviewPiece(ctx, def, content, 0, onStep, others);
     if (review.verdict === 'reserves') {
       const serious = review.issues.filter(i => i.gravite !== 'mineur');
       const corrected = await runAgent({
@@ -308,7 +339,7 @@ export async function producePiece(ctx: CreationContext, def: PieceDefinition, e
       // Une correction tronquée ne remplace pas une première version complète.
       if (corrected.length >= content.length * 0.6) {
         content = corrected;
-        review = await reviewPiece(ctx, def, content, 1, onStep);
+        review = await reviewPiece(ctx, def, content, 1, onStep, others);
       }
     }
   } catch (e) {
@@ -407,13 +438,14 @@ export async function runCreation(params: {
     await buildFraming(ctx, onStep);
 
     const definitions = PIECE_CATALOG.filter(def => params.pieceTypes.includes(def.type));
-    const produced: Array<{ def: PieceDefinition; content: string }> = [];
+    const produced: WrittenPiece[] = [];
     const failed: CreationRunResult['failed'] = [];
 
-    await runPool(definitions, 3, async def => {
+    // Une pièce après l'autre, dans l'ordre de rédaction : chacune lit les précédentes.
+    for (const def of inWritingOrder(definitions)) {
       params.onPiece?.(def.type, 'en_cours');
       try {
-        const result = await producePiece(ctx, def, '', onStep);
+        const result = await producePiece(ctx, def, '', onStep, produced);
         await savePiece(ctx, def, result);
         produced.push({ def, content: result.content });
         params.onPiece?.(def.type, 'termine');
@@ -421,7 +453,7 @@ export async function runCreation(params: {
         failed.push({ type: def.type, error: (e as Error).message });
         params.onPiece?.(def.type, 'erreur');
       }
-    });
+    }
 
     let coherence: CoherenceReport | null = null;
     if (produced.length >= 2) {

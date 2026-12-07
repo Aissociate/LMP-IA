@@ -2,7 +2,7 @@ import { openRouterService } from '../lib/openrouter';
 import { LogService } from './logService';
 import { ContextService, CompanyProfileContext, UserProfileContext } from './contextService';
 import { supabase } from '../lib/supabase';
-import { produceSection } from '../agents/responsePipeline';
+import { inSectionWritingOrder, produceSection } from '../agents/responsePipeline';
 import { PieceReview } from '../types';
 
 export interface SectionControl {
@@ -24,6 +24,8 @@ interface GenerationParams {
   useKnowledgeContext: boolean;
   marketTitle: string;
   useMarketPro?: boolean;
+  /** Sections déjà rédigées du même mémoire, que celle-ci doit respecter. */
+  previousSections?: Array<{ title: string; content: string }>;
 }
 
 export class AIGenerationService {
@@ -198,6 +200,7 @@ Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
       imagesBlock: this.formatImageAssets(params.imageAssets || []),
       useMarketContext: params.useMarketContext,
       useClientDocuments: params.useKnowledgeContext,
+      previousSections: params.previousSections,
       onStep: step => {
         if (step.status === 'en_cours') this.logService.addLog(`🧑‍💼 ${step.name} — ${step.label}`);
         else if (step.status === 'termine' && step.detail) this.logService.addLog(`   ✓ ${step.name} : ${step.detail}`);
@@ -245,17 +248,32 @@ Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
     params: Omit<GenerationParams, 'sectionId' | 'sectionTitle' | 'prompt'> & { globalPrompt?: string; useMarketPro?: boolean },
     onSectionUpdate: (sectionId: string, updates: any) => Promise<void>
   ): Promise<void> {
-    const sectionsToGenerate = sections.filter(section => !section.content);
+    // Une section après l'autre, dans l'ordre de rédaction : chacune lit les précédentes.
+    const sectionsToGenerate = inSectionWritingOrder(sections.filter(section => !section.content && section.isEnabled !== false));
     if (sectionsToGenerate.length === 0) return;
+
+    // Textes déjà rédigés, tenus à jour au fil de la chaîne.
+    const written = new Map<string, string>();
+    sections.forEach(section => {
+      if (section.content && section.isEnabled !== false) written.set(section.id, section.content);
+    });
+    const previousFor = (sectionId: string) =>
+      sections
+        .filter(other => other.id !== sectionId && written.has(other.id))
+        .map(other => ({ title: other.title, content: written.get(other.id)! }));
 
     const adminPrompts = await this.loadAdminPrompts();
 
-    this.logService.addLog(`🔥 Génération EN PARALLÈLE de ${sectionsToGenerate.length} sections avec le modèle admin${params.globalPrompt ? ' et prompt global' : ''}`);
+    this.logService.addLog(`🔥 Rédaction en chaîne de ${sectionsToGenerate.length} sections, chacune s'appuyant sur les précédentes,${params.globalPrompt ? ' et prompt global' : ''}`);
 
-    const generationPromises = sectionsToGenerate.map(async (section, index) => {
+    const results: Array<{ success: boolean; sectionTitle: string; error?: string }> = [];
+    for (const [index, section] of sectionsToGenerate.entries()) {
+      results.push(await (async () => {
       this.logService.addLog(`📋 Démarrage ${index + 1}/${sectionsToGenerate.length}: ${section.title}`);
 
       try {
+        // La section quitte la file d'attente : c'est elle qui est rédigée maintenant.
+        await onSectionUpdate(section.id, { isQueued: false });
         const adminPrompt = this.getAdminPromptForSection(section.id, adminPrompts);
         const sectionPrompt = adminPrompt || section.defaultPrompt;
         if (adminPrompt) {
@@ -268,11 +286,13 @@ Veuillez vérifier votre configuration IA ou réessayer plus tard.`;
           sectionTitle: section.title,
           prompt: sectionPrompt,
           globalPrompt: params.globalPrompt,
-          useMarketPro: params.useMarketPro || false
+          useMarketPro: params.useMarketPro || false,
+          previousSections: previousFor(section.id)
         });
+        written.set(section.id, generatedContent);
 
         this.logService.addLog(`✅ ${section.title} terminé (${generatedContent.length} caractères)`);
-        await onSectionUpdate(section.id, { content: generatedContent, isGenerating: false, ...this.getSectionControl(section.id) });
+        await onSectionUpdate(section.id, { content: generatedContent, isGenerating: false, isQueued: false, ...this.getSectionControl(section.id) });
 
         return { success: true, sectionTitle: section.title };
       } catch (error) {
@@ -286,14 +306,12 @@ Une erreur s'est produite lors de la génération automatique de cette section.
 
 Veuillez vérifier votre configuration IA ou générer cette section individuellement.`;
 
-        await onSectionUpdate(section.id, { content: errorContent, isGenerating: false });
+        await onSectionUpdate(section.id, { content: errorContent, isGenerating: false, isQueued: false });
 
         return { success: false, sectionTitle: section.title, error: (error as Error).message };
       }
-    });
-
-    // Attendre que toutes les sections soient générées
-    const results = await Promise.all(generationPromises);
+      })());
+    }
 
     const successCount = results.filter(r => r.success).length;
     const errorCount = results.filter(r => !r.success).length;
